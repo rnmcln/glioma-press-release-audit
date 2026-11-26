@@ -14,7 +14,7 @@ The study measured properties of 608 glioma research press releases with rule-ba
 1. **Cohort membership.** Does the source abstract report an outcome measured in living people? Releases without one form the analysis cohort.
 2. **Early disclosure.** Does the release name the experimental system (mice, cultured cells, and so on) within the first 60 words of its body?
 
-Your coding is the reference standard for these and the other decisions. Each of you codes the same rows independently. You then reconcile disagreements, the adjudicator resolves any that remain, and only after that are the classifier's answers revealed. The paper will report the automated estimate (71 of 418 releases) next to the human-coded estimate, with sensitivity, specificity, predictive values and your agreement before reconciliation.
+Your coding is the reference standard for these and the other decisions. Each of you codes the same rows independently. You then reconcile disagreements, the adjudicator resolves any that remain, and only after that are the classifier's answers revealed. The paper will report the human-coded estimates next to the automated ones, with sensitivity, specificity, predictive values and your agreement before reconciliation.
 
 ## 2. Roles
 
