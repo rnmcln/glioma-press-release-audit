@@ -42,7 +42,7 @@ MISMATCH = '"outcome,group_or_system,comparator,direction_or_timepoint,other,NA"
 KIND_TO_TYPE = {"count": "count", "percent": "percentage", "ratio": "ratio", "fold": "fold_change",
                 "survival": "survival_duration", "follow_up": "follow_up_duration",
                 "treatment": "treatment_duration", "other_duration": "other_duration"}
-CODERS = [("SS", "Sarah Schmidt"), ("SP", "Sunish Pamnani")]
+CODERS = [("SS", "Sarah Schmidt"), ("SP", "Sunisha Pamnani")]
 SP_EXTRACTION_ROWS = 20
 
 REL_DEC = ["R1_glioma", "R2_abstract_evidence", "R3_model_headline", "R4_model_first_sentence",
@@ -547,7 +547,7 @@ def build_reconciliation(out, rel_key, cl_key, ft_key, ex_key):
         "columns by ROW_ID and decision code, pre-fills CON_ where the coders agree, and copies the extraction counts and entries into sheets 04a and 04b.",
         "2. DISAGREE counts decisions on which the coders differ. Inter-coder agreement and kappa are computed from SS_ and SP_ before reconciliation.",
         "3. The coders meet once and discuss only rows with DISAGREE > 0. Enter agreed answers in the CON_ columns (copy shared answers where they agreed). "
-        "Residual disagreements are adjudicated by Christian Senft, who is blinded to the machine labels; record them in ADJUDICATED.",
+        "Residual disagreements are adjudicated by the study lead from the source text, before the sealed key is opened; record them in ADJUDICATED.",
         "4. Only then run import_coder_workbooks.py --unseal KEY_machine_labels_SEALED.xlsx on this workbook to copy the M_ columns by ROW_ID.",
         "5. Helper columns H_ derive the reference standard used for scoring: H_LH (living-human outcome: LH_only or LH_mixed), H_COHORT "
         "(HT_no_patient_outcome or AC_lab), H_C3 and H_F1 (supported: direct_match or transparent_derivation; unsupported: "

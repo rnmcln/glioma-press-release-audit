@@ -2,9 +2,8 @@
 
 **Study:** How glioma research press releases describe the evidence: experimental model disclosure, numerical traceability, and readability
 **Version:** 4.0, 26 November 2026 (draft until the calibration meeting; frozen afterwards)
-**Coders:** Sarah Schmidt (SS) and Sunish Pamnani (SP), Department of Neurosurgery, Jena University Hospital
-**Study lead:** Aaron Lawson McLean (answers queries, holds the sealed key, runs scoring; does not code)
-**Adjudicator:** Christian Senft (resolves disagreements that remain after reconciliation; does not see the automated labels)
+**Coders:** Sarah Schmidt (SS) and Sunisha Pamnani (SP), Department of Neurosurgery, Jena University Hospital
+**Study lead and adjudicator:** Aaron Lawson McLean (answers queries, resolves disagreements that remain after reconciliation, holds the sealed key, runs scoring; does not code; opens the sealed key only after adjudication)
 
 Read this manual in full before opening your workbook. It takes about 30 minutes.
 
@@ -22,9 +21,8 @@ Your coding is the reference standard for these and the other decisions. Each of
 | Role | Person | Task |
 |---|---|---|
 | Coder SS | Sarah Schmidt | Codes `Coder_SS_Sarah_Schmidt.xlsx` alone, including all 40 extraction-audit releases |
-| Coder SP | Sunish Pamnani | Codes `Coder_SP_Sunish_Pamnani.xlsx` alone, including the first 20 extraction-audit releases |
-| Study lead | Aaron Lawson McLean | Answers and logs queries, chairs the calibration and reconciliation meetings, holds the sealed key, runs scoring |
-| Adjudicator | Christian Senft | Decides disagreements left after reconciliation, from the source text only, without the automated labels |
+| Coder SP | Sunisha Pamnani | Codes `Coder_SP_Sunisha_Pamnani.xlsx` alone, including the first 20 extraction-audit releases |
+| Study lead and adjudicator | Aaron Lawson McLean | Answers and logs queries, chairs the calibration and reconciliation meetings, decides disagreements left after reconciliation from the source text only, holds the sealed key and opens it only after adjudication, runs scoring |
 
 ## 3. Rules
 
@@ -195,7 +193,7 @@ Choose `U` or `cannot_assess` and explain why in NOTES. If you use these more th
 1. Save your workbook with your initials and the date and send it to aaron.lawsonmclean@med.uni-jena.de.
 2. The study lead copies both sets of answers, unchanged, into `Reconciliation_and_Scoring.xlsx`. Agreement is computed at this point, before any discussion.
 3. You meet once with the study lead and discuss only the rows on which you disagree. Agreed answers are entered as consensus. Your original answers are not changed.
-4. Rows on which you still disagree go to the adjudicator, Christian Senft, who decides from the source text without seeing the automated labels.
+4. Rows on which you still disagree are decided by the adjudicator, Aaron Lawson McLean, from the source text, before the sealed key is opened.
 5. Only then is the sealed key opened and the automated labels compared with the consensus.
 
 ## 11. Authorship

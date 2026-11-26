@@ -1,7 +1,7 @@
 """Copy both coders' answers, unchanged, into the reconciliation workbook.
 
 Usage:
-  python import_coder_workbooks.py Coder_SS_Sarah_Schmidt.xlsx Coder_SP_Sunish_Pamnani.xlsx \
+  python import_coder_workbooks.py Coder_SS_Sarah_Schmidt.xlsx Coder_SP_Sunisha_Pamnani.xlsx \
       Reconciliation_and_Scoring.xlsx --out Reconciliation_filled.xlsx
 
 Answers are matched by ROW_ID and decision code, so column order in the coder workbooks does not
