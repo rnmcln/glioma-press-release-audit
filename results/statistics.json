@@ -1,0 +1,776 @@
+{
+ "corpus": {
+  "brain_tumour_releases": 1110,
+  "glioma_related": 711,
+  "glioma_with_doi": 620,
+  "analysed_pairs": 608,
+  "unique_articles": 596,
+  "articles_multiple_releases": 11,
+  "max_releases_per_article": 3,
+  "year_min": 2011,
+  "year_max": 2026,
+  "institutions": 287,
+  "institution_missing": 38,
+  "excluded_n": 103,
+  "included_median_year": 2017.0,
+  "excluded_median_year": 2015.0,
+  "inc_exc_year_p": 0.0008538401491560394,
+  "included_median_words": 586.0,
+  "excluded_median_words": 538.0
+ },
+ "scope": {
+  "living_human": 136,
+  "animal": 319,
+  "in_vitro": 476,
+  "human_tissue": 49,
+  "computational": 17,
+  "two_or_more_labels": 362,
+  "cohort_n": 418,
+  "cohort_pct": 68.75,
+  "cohort_animal": 262,
+  "cohort_in_vitro": 393,
+  "cohort_human_tissue_only": 4
+ },
+ "disclosure": {
+  "headline": {
+   "specific": {
+    "k": 21,
+    "n": 418,
+    "pct": 5.023923444976076,
+    "lo": 3.2317651618613317,
+    "hi": 7.435346551827049
+   },
+   "generic_only_pct": 1.1961722488038278,
+   "either": {
+    "k": 26,
+    "n": 418,
+    "pct": 6.220095693779904,
+    "lo": 4.201170639192877,
+    "hi": 8.842072397333649
+   }
+  },
+  "sent1": {
+   "specific": {
+    "k": 44,
+    "n": 418,
+    "pct": 10.526315789473685,
+    "lo": 7.857309419434258,
+    "hi": 13.739454584815523
+   },
+   "generic_only_pct": 2.8708133971291865,
+   "either": {
+    "k": 56,
+    "n": 418,
+    "pct": 13.397129186602871,
+    "lo": 10.3876824697879,
+    "hi": 16.91124824681195
+   }
+  },
+  "w60": {
+   "specific": {
+    "k": 71,
+    "n": 418,
+    "pct": 16.985645933014354,
+    "lo": 13.619570670060583,
+    "hi": 20.80699395412402
+   },
+   "generic_only_pct": 5.980861244019139,
+   "either": {
+    "k": 96,
+    "n": 418,
+    "pct": 22.966507177033492,
+    "lo": 19.129749245762273,
+    "hi": 27.17612126682892
+   }
+  },
+  "w100": {
+   "specific": {
+    "k": 106,
+    "n": 418,
+    "pct": 25.358851674641148,
+    "lo": 21.368010871908854,
+    "hi": 29.689566630338405
+   },
+   "generic_only_pct": 7.894736842105263,
+   "either": {
+    "k": 139,
+    "n": 418,
+    "pct": 33.25358851674641,
+    "lo": 28.864838357547022,
+    "hi": 37.8733413270483
+   }
+  },
+  "w120": {
+   "specific": {
+    "k": 112,
+    "n": 418,
+    "pct": 26.794258373205743,
+    "lo": 22.71901269435645,
+    "hi": 31.189586372653196
+   },
+   "generic_only_pct": 8.373205741626794,
+   "either": {
+    "k": 147,
+    "n": 418,
+    "pct": 35.16746411483253,
+    "lo": 30.70481380502316,
+    "hi": 39.83471952333601
+   }
+  },
+  "any": {
+   "specific": {
+    "k": 278,
+    "n": 418,
+    "pct": 66.50717703349282,
+    "lo": 61.881037319470735,
+    "hi": 70.90561372187447
+   },
+   "generic_only_pct": 11.961722488038278,
+   "either": {
+    "k": 328,
+    "n": 418,
+    "pct": 78.4688995215311,
+    "lo": 74.34061312406538,
+    "hi": 82.20454385936628
+   }
+  },
+  "w60_institution_boot": [
+   13.122731509946647,
+   21.017411870904205
+  ],
+  "w60_one_per_article": {
+   "k": 71,
+   "n": 410,
+   "pct": 17.317073170731707,
+   "lo": 13.890570019513168,
+   "hi": 21.203040776879064
+  },
+  "w60_excl_ependymoma": {
+   "k": 71,
+   "n": 415,
+   "pct": 17.10843373493976,
+   "lo": 13.719946034766833,
+   "hi": 20.95376800919442
+  },
+  "ependymoma_only_removed": 3,
+  "first_mention_word": {
+   "median": 166.0,
+   "q1": 59.25,
+   "q3": 315.25,
+   "n": 278
+  },
+  "first_mention_pct": {
+   "median": 30.77890209140996,
+   "q1": 9.374217270641505,
+   "q3": 54.380686592868486,
+   "n": 278
+  },
+  "release_words_cohort": {
+   "median": 578.0,
+   "q1": 457.5,
+   "q3": 726.75,
+   "n": 418
+  },
+  "remaining_steps": {
+   "k": 101,
+   "n": 418,
+   "pct": 24.16267942583732,
+   "lo": 20.246710222682978,
+   "hi": 28.435014547629955
+  },
+  "caveat": {
+   "k": 31,
+   "n": 418,
+   "pct": 7.416267942583732,
+   "lo": 5.1946009247833285,
+   "hi": 10.224678970873402
+  },
+  "w60_trend_or_per_year": {
+   "or": 0.9796090268347921,
+   "lo": 0.9152852368096375,
+   "hi": 1.0484533201924622,
+   "p": 0.5521625695818801,
+   "n": 415
+  }
+ },
+ "claims": {
+  "n_claims": 997,
+  "n_releases": 397,
+  "n_articles": 388,
+  "by_kind": {
+   "percent": 426,
+   "other_duration": 195,
+   "count": 189,
+   "survival": 159,
+   "ratio": 16,
+   "fold": 8,
+   "follow_up": 3,
+   "treatment": 1
+  },
+  "articles_fulltext_held": 309,
+  "typed": {
+   "abstract": {
+    "k": 181,
+    "n": 997,
+    "pct": 18.154463390170513,
+    "lo": 15.855880813264541,
+    "hi": 20.637618926621858
+   },
+   "abstract_release_boot": [
+    14.541376056151112,
+    21.519847609684156
+   ],
+   "abstract_null_pct": 0.9202607823470411,
+   "abstract_corrected_pct": 17.394275301799407,
+   "abstract_corrected_boot": [
+    13.748642396600324,
+    20.805163579817098
+   ],
+   "cond_n": 507,
+   "cond_articles": 220,
+   "cond_fulltext": {
+    "k": 259,
+    "n": 507,
+    "pct": 51.08481262327416,
+    "lo": 46.737771891435436,
+    "hi": 55.419507039600866
+   },
+   "cond_fulltext_release_boot": [
+    45.470289036008396,
+    56.757132828561396
+   ],
+   "cond_null_pct": 20.14792899408284,
+   "cond_corrected_pct": 38.74274422625664,
+   "cond_corrected_boot": [
+    31.5711361043183,
+    45.69534021614961
+   ],
+   "by_kind": {
+    "count": {
+     "n": 189,
+     "abstract_pct": 24.33862433862434,
+     "abstract_null_pct": 0.26455026455026454,
+     "cond_n": 89,
+     "cond_fulltext_pct": 51.68539325842697,
+     "cond_null_pct": 10.342696629213481
+    },
+    "fold": {
+     "n": 8,
+     "abstract_pct": 0.0,
+     "abstract_null_pct": 0.0,
+     "cond_n": 7,
+     "cond_fulltext_pct": 85.71428571428571,
+     "cond_null_pct": 3.785714285714286
+    },
+    "follow_up": {
+     "n": 3,
+     "abstract_pct": 33.33333333333333,
+     "abstract_null_pct": 0.16666666666666669,
+     "cond_n": 0,
+     "cond_fulltext_pct": null,
+     "cond_null_pct": null
+    },
+    "other_duration": {
+     "n": 195,
+     "abstract_pct": 11.282051282051283,
+     "abstract_null_pct": 0.5923076923076923,
+     "cond_n": 112,
+     "cond_fulltext_pct": 36.607142857142854,
+     "cond_null_pct": 8.843749999999998
+    },
+    "percent": {
+     "n": 426,
+     "abstract_pct": 21.36150234741784,
+     "abstract_null_pct": 1.4542253521126762,
+     "cond_n": 199,
+     "cond_fulltext_pct": 54.773869346733676,
+     "cond_null_pct": 34.98743718592965
+    },
+    "ratio": {
+     "n": 16,
+     "abstract_pct": 12.5,
+     "abstract_null_pct": 0.375,
+     "cond_n": 10,
+     "cond_fulltext_pct": 60.0,
+     "cond_null_pct": 29.75
+    },
+    "survival": {
+     "n": 159,
+     "abstract_pct": 11.949685534591195,
+     "abstract_null_pct": 0.7924528301886792,
+     "cond_n": 89,
+     "cond_fulltext_pct": 56.17977528089888,
+     "cond_null_pct": 11.297752808988763
+    },
+    "treatment": {
+     "n": 1,
+     "abstract_pct": 0.0,
+     "abstract_null_pct": 0.0,
+     "cond_n": 1,
+     "cond_fulltext_pct": 100.0,
+     "cond_null_pct": 12.0
+    }
+   }
+  },
+  "untyped": {
+   "abstract": {
+    "k": 297,
+    "n": 997,
+    "pct": 29.78936810431294,
+    "lo": 27.012238687309114,
+    "hi": 32.68364672260657
+   },
+   "abstract_release_boot": [
+    25.581969813597404,
+    33.71577641876577
+   ],
+   "abstract_null_pct": 8.615847542627884,
+   "abstract_corrected_pct": 23.169794753594555,
+   "abstract_corrected_boot": [
+    18.409428859316545,
+    27.482323613675536
+   ],
+   "cond_n": 438,
+   "cond_articles": 209,
+   "cond_fulltext": {
+    "k": 418,
+    "n": 438,
+    "pct": 95.4337899543379,
+    "lo": 93.171970326099,
+    "hi": 97.09857685355013
+   },
+   "cond_fulltext_release_boot": [
+    92.54215636177824,
+    97.98239985218773
+   ],
+   "cond_null_pct": 92.94977168949772,
+   "cond_corrected_pct": 35.233160621761655,
+   "cond_corrected_boot": [
+    -8.211627919104721,
+    70.83626988430781
+   ],
+   "by_kind": {
+    "count": {
+     "n": 189,
+     "abstract_pct": 39.682539682539684,
+     "abstract_null_pct": 7.216931216931218,
+     "cond_n": 71,
+     "cond_fulltext_pct": 92.95774647887323,
+     "cond_null_pct": 88.16901408450705
+    },
+    "fold": {
+     "n": 8,
+     "abstract_pct": 25.0,
+     "abstract_null_pct": 26.499999999999996,
+     "cond_n": 6,
+     "cond_fulltext_pct": 100.0,
+     "cond_null_pct": 91.33333333333334
+    },
+    "follow_up": {
+     "n": 3,
+     "abstract_pct": 66.66666666666666,
+     "abstract_null_pct": 2.666666666666667,
+     "cond_n": 0,
+     "cond_fulltext_pct": null,
+     "cond_null_pct": null
+    },
+    "other_duration": {
+     "n": 195,
+     "abstract_pct": 21.53846153846154,
+     "abstract_null_pct": 8.779487179487177,
+     "cond_n": 102,
+     "cond_fulltext_pct": 97.05882352941177,
+     "cond_null_pct": 96.05882352941177
+    },
+    "percent": {
+     "n": 426,
+     "abstract_pct": 32.863849765258216,
+     "abstract_null_pct": 9.19718309859155,
+     "cond_n": 167,
+     "cond_fulltext_pct": 94.01197604790418,
+     "cond_null_pct": 93.00598802395209
+    },
+    "ratio": {
+     "n": 16,
+     "abstract_pct": 31.25,
+     "abstract_null_pct": 8.25,
+     "cond_n": 8,
+     "cond_fulltext_pct": 100.0,
+     "cond_null_pct": 90.5
+    },
+    "survival": {
+     "n": 159,
+     "abstract_pct": 19.49685534591195,
+     "abstract_null_pct": 7.773584905660377,
+     "cond_n": 83,
+     "cond_fulltext_pct": 97.59036144578313,
+     "cond_null_pct": 93.3975903614458
+    },
+    "treatment": {
+     "n": 1,
+     "abstract_pct": 0.0,
+     "abstract_null_pct": 8.0,
+     "cond_n": 1,
+     "cond_fulltext_pct": 100.0,
+     "cond_null_pct": 98.0
+    }
+   }
+  },
+  "layer_counts": {
+   "not_assessed": 309,
+   "fulltext": 259,
+   "not_located": 248,
+   "abstract": 181
+  },
+  "cohort_claims": 508,
+  "cohort_abstract": {
+   "k": 47,
+   "n": 508,
+   "pct": 9.251968503937007,
+   "lo": 6.963134441579057,
+   "hi": 12.003309923451619
+  }
+ },
+ "access": {
+  "articles": 596,
+  "unpaywall_oa": {
+   "k": 521,
+   "n": 596,
+   "pct": 87.41610738255034,
+   "lo": 84.5739454942874,
+   "hi": 89.89599692274119
+  },
+  "unpaywall_closed": 75,
+  "epmc_free_among_closed": 40,
+  "free_rendition": {
+   "k": 561,
+   "n": 596,
+   "pct": 94.12751677852349,
+   "lo": 92.02309752525471,
+   "hi": 95.8049844523044
+  },
+  "fulltext_held": 309,
+  "fulltext_held_pct": 51.84563758389261,
+  "oa_status": {
+   "gold": 181,
+   "bronze": 154,
+   "green": 127,
+   "closed": 75,
+   "hybrid": 59
+  },
+  "second_pass": {
+   "attempted": 126,
+   "parsed": 49,
+   "free_rendition_exists": 126,
+   "failures": {
+    "blocked_or_unavailable_http": 61,
+    "redirect_unresolved": 8,
+    "landing_page_only": 6,
+    "parse_failure": 2
+   }
+  },
+  "oa_trend_or_per_year": {
+   "or": 1.1827354160023082,
+   "lo": 1.0957156014759522,
+   "hi": 1.276666191831033,
+   "p": 1.67550867030812e-05
+  }
+ },
+ "readability": {
+  "fk_rel": {
+   "median": 15.022282311862506,
+   "q1": 13.724320013735271,
+   "q3": 16.466319807762176,
+   "n": 608
+  },
+  "fk_abs": {
+   "median": 17.23522150244815,
+   "q1": 15.751235874014174,
+   "q3": 18.881428253119427,
+   "n": 608
+  },
+  "smog_rel": {
+   "median": 16.232796992311414,
+   "q1": 15.134240898996396,
+   "q3": 17.364741389565385,
+   "n": 608
+  },
+  "smog_abs": {
+   "median": 18.243605946275583,
+   "q1": 17.180557809636685,
+   "q3": 19.53771442962202,
+   "n": 608
+  },
+  "fog_rel": {
+   "median": 18.594164275526474,
+   "q1": 17.005294322535704,
+   "q3": 20.042091744263264,
+   "n": 608
+  },
+  "fog_abs": {
+   "median": 21.521683524273264,
+   "q1": 19.952692689979223,
+   "q3": 23.42533692722372,
+   "n": 608
+  },
+  "fk_rel_dict": {
+   "median": 13.510902512016255,
+   "q1": 12.201659183979553,
+   "q3": 14.834191891588707,
+   "n": 608
+  },
+  "fk_abs_dict": {
+   "median": 15.250817611442617,
+   "q1": 13.979350641818746,
+   "q3": 16.765862865370416,
+   "n": 608
+  },
+  "paired_diff_fk": {
+   "median": 2.2251150433054363,
+   "q1": 0.17353521949599582,
+   "q3": 4.208625913610255,
+   "n": 608
+  },
+  "paired_wilcoxon_p": 1.6521592737263e-49,
+  "abstract_higher_pct": 76.80921052631578,
+  "paired_diff_fk_dict": {
+   "median": 1.9413621307132924,
+   "q1": -0.030472249698248355,
+   "q3": 3.6921675609180933,
+   "n": 608
+  },
+  "spearman_fk_vs_dict_rel": 0.9765029051353599,
+  "spearman_fk_vs_dict_abs": 0.9472151608291324,
+  "abstract_ge16_pct": 70.39473684210526,
+  "release_le8_n": 0,
+  "release_le12_pct": 5.427631578947369,
+  "n_scored": 608
+ },
+ "matched": {
+  "ek_metadata_matches": 270,
+  "ek_usable": 263,
+  "pairs": 251,
+  "pairs_unique_articles": 250,
+  "pairs_title_ge_09": 210,
+  "pairs_title_ge_09_pct": 83.66533864541833,
+  "cohort": {
+   "n": 182,
+   "spec_headline": {
+    "sd_pct": 4.945054945054945,
+    "ek_pct": 4.945054945054945,
+    "agree_pct": 97.8021978021978,
+    "ek_only": 2,
+    "sd_only": 2,
+    "p": 1.0
+   },
+   "spec_sent1": {
+    "sd_pct": 12.637362637362637,
+    "ek_pct": 22.52747252747253,
+    "agree_pct": 83.51648351648352,
+    "ek_only": 24,
+    "sd_only": 6,
+    "p": 0.0014309063553810122
+   },
+   "spec_w60": {
+    "sd_pct": 20.32967032967033,
+    "ek_pct": 22.52747252747253,
+    "agree_pct": 80.21978021978022,
+    "ek_only": 20,
+    "sd_only": 16,
+    "p": 0.617719317029696
+   },
+   "spec_w100": {
+    "sd_pct": 29.67032967032967,
+    "ek_pct": 31.318681318681318,
+    "agree_pct": 84.06593406593407,
+    "ek_only": 16,
+    "sd_only": 13,
+    "p": 0.711071103811264
+   },
+   "spec_any": {
+    "sd_pct": 65.38461538461539,
+    "ek_pct": 68.13186813186813,
+    "agree_pct": 95.05494505494505,
+    "ek_only": 7,
+    "sd_only": 2,
+    "p": 0.1796875
+   },
+   "remaining_steps": {
+    "sd_pct": 28.57142857142857,
+    "ek_pct": 28.021978021978022,
+    "agree_pct": 97.25274725274726,
+    "ek_only": 2,
+    "sd_only": 3,
+    "p": 1.0
+   },
+   "caveat": {
+    "sd_pct": 8.241758241758241,
+    "ek_pct": 7.6923076923076925,
+    "agree_pct": 99.45054945054946,
+    "ek_only": 0,
+    "sd_only": 1,
+    "p": 1.0
+   },
+   "sd_words": {
+    "median": 579.0,
+    "q1": 470.25,
+    "q3": 714.75,
+    "n": 182
+   },
+   "ek_words": {
+    "median": 725.5,
+    "q1": 556.25,
+    "q3": 882.75,
+    "n": 182
+   },
+   "paired_diff_words": {
+    "median": 127.5,
+    "q1": 54.25,
+    "q3": 204.25,
+    "n": 182
+   },
+   "words_wilcoxon_p": 4.7448202621499625e-22,
+   "sd_fk": {
+    "median": 15.332911498791326,
+    "q1": 14.093427214837114,
+    "q3": 16.526374099535868,
+    "n": 182
+   },
+   "ek_fk": {
+    "median": 15.62501418335972,
+    "q1": 14.460360846405562,
+    "q3": 16.763155162366367,
+    "n": 182
+   }
+  },
+  "cohort_title_ge_09": {
+   "n": 157,
+   "spec_headline": {
+    "sd_pct": 5.095541401273886,
+    "ek_pct": 4.45859872611465,
+    "agree_pct": 99.36305732484077,
+    "ek_only": 0,
+    "sd_only": 1,
+    "p": 1.0
+   },
+   "spec_sent1": {
+    "sd_pct": 13.375796178343949,
+    "ek_pct": 23.56687898089172,
+    "agree_pct": 83.43949044585987,
+    "ek_only": 21,
+    "sd_only": 5,
+    "p": 0.002493917942047119
+   },
+   "spec_w60": {
+    "sd_pct": 21.019108280254777,
+    "ek_pct": 22.929936305732486,
+    "agree_pct": 78.98089171974523,
+    "ek_only": 18,
+    "sd_only": 15,
+    "p": 0.7283324808813632
+   },
+   "spec_w100": {
+    "sd_pct": 30.573248407643312,
+    "ek_pct": 33.12101910828025,
+    "agree_pct": 83.43949044585987,
+    "ek_only": 15,
+    "sd_only": 11,
+    "p": 0.557197093963623
+   },
+   "spec_any": {
+    "sd_pct": 66.2420382165605,
+    "ek_pct": 68.78980891719745,
+    "agree_pct": 94.90445859872611,
+    "ek_only": 6,
+    "sd_only": 2,
+    "p": 0.2890625
+   },
+   "remaining_steps": {
+    "sd_pct": 28.02547770700637,
+    "ek_pct": 28.662420382165603,
+    "agree_pct": 98.08917197452229,
+    "ek_only": 2,
+    "sd_only": 1,
+    "p": 1.0
+   },
+   "caveat": {
+    "sd_pct": 8.280254777070063,
+    "ek_pct": 8.280254777070063,
+    "agree_pct": 100.0,
+    "ek_only": 0,
+    "sd_only": 0,
+    "p": 1.0
+   },
+   "sd_words": {
+    "median": 578.0,
+    "q1": 467.0,
+    "q3": 707.0,
+    "n": 157
+   },
+   "ek_words": {
+    "median": 727.0,
+    "q1": 554.0,
+    "q3": 882.0,
+    "n": 157
+   },
+   "paired_diff_words": {
+    "median": 128.0,
+    "q1": 53.0,
+    "q3": 199.0,
+    "n": 157
+   },
+   "words_wilcoxon_p": 2.364433546403816e-21,
+   "sd_fk": {
+    "median": 15.35227272727273,
+    "q1": 14.118709766288628,
+    "q3": 16.518153153153154,
+    "n": 157
+   },
+   "ek_fk": {
+    "median": 15.543258836582662,
+    "q1": 14.49910973084886,
+    "q3": 16.708167279705744,
+    "n": 157
+   }
+  },
+  "matched_vs_unmatched": {
+   "matched_n": 182,
+   "unmatched_n": 236,
+   "matched_median_year": 2020.0,
+   "unmatched_median_year": 2015.0,
+   "year_p": 8.578941389235269e-27,
+   "matched_words": 579.0,
+   "unmatched_words": 577.0,
+   "words_p": 0.8841123662697854,
+   "matched_w60_pct": 20.32967032967033,
+   "unmatched_w60_pct": 14.40677966101695,
+   "w60_fisher_p": 0.1165724338044288
+  }
+ },
+ "validation_design": {
+  "releases": {
+   "A_pred_positive": {
+    "N": 85,
+    "n": 85,
+    "weight": 1.0
+   },
+   "B_pred_negative": {
+    "N": 523,
+    "n": 130,
+    "weight": 4.023076923076923
+   }
+  },
+  "claims": {
+   "P_pred_in_abstract": {
+    "N": 297,
+    "n": 60,
+    "weight": 4.95
+   },
+   "Q_pred_not_in_abstract": {
+    "N": 700,
+    "n": 60,
+    "weight": 11.666666666666666
+   }
+  }
+ }
+}

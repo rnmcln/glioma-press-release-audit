@@ -1,0 +1,9 @@
+{
+  "title": "Glioma research press releases: model disclosure, numerical traceability and readability (analysis code and derived data)",
+  "upload_type": "software",
+  "description": "Code and derived data for an automated content analysis of 608 glioma research press releases indexed by ScienceDaily (2011-2026) and their source articles. Measures: naming of the experimental model by text window, type-matched traceability of quantitative claims to the free abstract and full text with a cross-article negative control, readability, and a one-to-one comparison with EurekAlert! versions. Source texts are not redistributed; retrieval scripts are included.",
+  "creators": [{"name": "Lawson McLean, Aaron", "affiliation": "Jena University Hospital, Friedrich Schiller University Jena", "orcid": "0000-0001-5528-6905"}],
+  "license": "MIT",
+  "keywords": ["glioma", "press releases", "science communication", "readability", "content analysis"],
+  "access_right": "open"
+}

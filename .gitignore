@@ -1,0 +1,7 @@
+data/raw/
+ek_ds/
+ek_pages/
+__pycache__/
+*.pyc
+.DS_Store
+results/supplementary_tables.txt
