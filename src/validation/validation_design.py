@@ -16,6 +16,9 @@ estimation for the type-matched rule.
 Full-text level (abstract-absent claims with full text held, N = 507, less the claims
 inspected while the type-matched rule was developed, listed in seen_in_development.json):
 strata by the type-matched full-text prediction, 40 rows each (drawn 26 November 2026).
+Extraction audit (N = 608 releases): strata by whether any numerical expression was
+extracted, 10 + 30 whole releases. Calibration rows (8 releases, 6 expressions) are drawn
+from outside every held-out sample and are not used for performance estimates.
 
 Sensitivity is TP/(TP+FN) and specificity TN/(TN+FP) on weighted counts; intervals use a
 bootstrap that resamples within strata.
@@ -88,6 +91,44 @@ def draw_fulltext(n_per_stratum=40):
     return ft
 
 
+def draw_extraction(n_zero=10, n_some=30):
+    """Whole-release extraction audit (drawn 26 November 2026).
+
+    Population: all 608 releases. Strata: Z, no numerical expression extracted; E, at least one.
+    """
+    df = pd.read_csv(f"{DERIVED}/releases_features.csv")
+    cdf = pd.read_csv(f"{DERIVED}/claims.csv")
+    has = df.path.isin(set(cdf.path))
+    Z, E = df[~has], df[has]
+    sZ = Z.sample(n_zero, random_state=SEED + 5).copy()
+    sE = E.sample(n_some, random_state=SEED + 6).copy()
+    sZ["stratum"], sE["stratum"] = "Z_none_extracted", "E_some_extracted"
+    sZ["N_h"], sE["N_h"] = len(Z), len(E)
+    sZ["n_h"], sE["n_h"] = n_zero, n_some
+    ex = pd.concat([sZ, sE])
+    ex["weight"] = ex.N_h / ex.n_h
+    return ex[["path", "doi", "stratum", "N_h", "n_h", "weight"]]
+
+
+def draw_calibration(rel_sample, cl_sample, ft_sample, ex_sample):
+    """Calibration rows, outside every held-out sample: 8 releases (2 per cell of automated
+    cohort x model named anywhere; every release naming the model in the first 60 words is already in the held-out sample) and 6 numerical expressions."""
+    df = pd.read_csv(f"{DERIVED}/releases_features.csv")
+    cdf = pd.read_csv(f"{DERIVED}/claims.csv")
+    used = set(rel_sample.path) | set(ex_sample.path)
+    pool = df[~df.path.isin(used)]
+    parts = []
+    for k, ((c, d), g) in enumerate(pool.groupby([pool.no_lh, pool.spec_any])):
+        parts.append(g.sample(2, random_state=SEED + 10 + k))
+    cal_rel = pd.concat(parts)[["path", "doi"]]
+    key = cdf.path + "|" + cdf.kind + "|" + cdf.value.astype(str)
+    used_c = set(cl_sample.path + "|" + cl_sample.kind + "|" + cl_sample.value.astype(str)) | \
+        set(ft_sample.path + "|" + ft_sample.kind + "|" + ft_sample.value.astype(str))
+    cpool = cdf[~key.isin(used_c) & ~cdf.path.isin(used) & cdf.fulltext_held]
+    cal_cl = cpool.sample(6, random_state=SEED + 20)[["path", "doi", "kind", "value"]]
+    return cal_rel, cal_cl
+
+
 def weighted_confusion(truth, pred, w):
     """truth and pred are boolean arrays, w the design weights."""
     tp = w[(truth) & (pred)].sum(); fp = w[(~truth) & (pred)].sum()
@@ -120,6 +161,13 @@ if __name__ == "__main__":
     rel, cl = draw()
     ft = draw_fulltext()
     ft.to_csv(f"{OUT}/validation_sample_fulltext.csv", index=False)
+    ex = draw_extraction()
+    ex.to_csv(f"{OUT}/validation_sample_extraction.csv", index=False)
+    cal_rel, cal_cl = draw_calibration(rel, cl, ft, ex)
+    cal_rel.to_csv(f"{OUT}/calibration_releases.csv", index=False)
+    cal_cl.to_csv(f"{OUT}/calibration_claims.csv", index=False)
+    print(f"extraction sample n={len(ex)}: " + ", ".join(f"{s} n={len(g)} N={g.N_h.iloc[0]}" for s, g in ex.groupby("stratum")))
+    print(f"calibration: {len(cal_rel)} releases, {len(cal_cl)} expressions")
     print(f"full-text sample n={len(ft)}: " +
           ", ".join(f"{s} n={len(g)} N={g.N_h.iloc[0]} w={g.weight.iloc[0]:.3f}"
                     for s, g in ft.groupby("stratum")))

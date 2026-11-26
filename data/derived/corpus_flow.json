@@ -2852,6 +2852,9 @@
    "words": 1515
   }
  ],
+ "partial_year": 2026,
+ "partial_year_releases": 3,
+ "harvest_date": "2026-08-06",
  "ek_metadata_matches": 270,
  "ek_usable": 263,
  "second_pass_retrieval": {

@@ -1,10 +1,11 @@
-"""Build the coder workbooks, the sealed key and the reconciliation workbook.
+"""Build the coder workbooks, the full-text files, the sealed key and the reconciliation workbook.
 
 Usage:
   python build_workbooks.py --raw data/raw --derived data/derived --validation data/validation --out validation_package
 
-Row order is shuffled with a fixed seed so that strata cannot be inferred from position;
-both coders receive identical rows in identical order. Coders see only source text.
+Rows are shuffled with a fixed seed so that strata cannot be inferred from position. Both
+coders receive the same rows in the same order, except that the extraction audit is coded in
+full by coder SS and in its first 20 rows by coder SP. Coders see only source text.
 """
 import argparse
 import json
@@ -15,7 +16,7 @@ import sys
 import numpy as np
 import pandas as pd
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
@@ -27,36 +28,52 @@ GREY = PatternFill("solid", fgColor="EEF0F3")
 YELLOW = PatternFill("solid", fgColor="FFF5CC")
 SEEN = PatternFill("solid", fgColor="E3D7EE")
 HEAD = PatternFill("solid", fgColor="D8DEE9")
+CAL = PatternFill("solid", fgColor="E5F0E5")
 THIN = Border(bottom=Side(style="thin", color="4C566A"))
 WRAP = Alignment(wrap_text=True, vertical="top")
+
 YNU = '"Y,N,U"'
-CLAIM_TYPES = '"count,percentage,ratio,fold_change,survival_duration,follow_up_duration,treatment_duration,other_duration,not_a_claim,U"'
+YNNAU = '"Y,N,NA,U"'
+EVIDENCE = '"LH_only,LH_mixed,HT_no_patient_outcome,AC_lab,OTHER,U"'
+CLAIM_TYPES = ('"count,percentage,ratio,fold_change,survival_duration,follow_up_duration,'
+               'treatment_duration,other_duration,not_a_claim,U"')
+SUPPORT = '"direct_match,transparent_derivation,same_number_different_result,no_support_found,cannot_assess"'
+MISMATCH = '"outcome,group_or_system,comparator,direction_or_timepoint,other,NA"'
 KIND_TO_TYPE = {"count": "count", "percent": "percentage", "ratio": "ratio", "fold": "fold_change",
                 "survival": "survival_duration", "follow_up": "follow_up_duration",
                 "treatment": "treatment_duration", "other_duration": "other_duration"}
 CODERS = [("SS", "Sarah Schmidt"), ("SP", "Sunish Pamnani")]
+SP_EXTRACTION_ROWS = 20
 
-# ----------------------------------------------------------------------------- content
+REL_DEC = ["R1_glioma", "R2_abstract_evidence", "R3_model_headline", "R4_model_first_sentence",
+           "R5_model_first60", "R6_first60_model_linked_to_finding", "R7_model_anywhere",
+           "R8_stage_wording_first60", "R9_first_mention_word", "R10_first_mention_wording",
+           "R11_further_work_stated", "R12_limitation_stated"]
+CL_DEC = ["C1_study_claim", "C2_claim_type", "C3_abstract_support", "C4_mismatch_reason", "C5_abstract_location"]
+FT_DEC = ["F1_fulltext_support", "F2_mismatch_reason", "F3_fulltext_location"]
+EX_DEC = ["E1_n_study_claims", "E2_entries_complete"]
+
+# ----------------------------------------------------------------------------- text helpers
 
 
 def sentences(text):
     return [s for s in re.split(r"(?<=[.!?])\s+", text or "") if s.strip()]
 
 
-def release_sentence(release_text, context):
-    """The sentence(s) of the release containing the claim's extraction context."""
+def release_context(release_text, context):
+    """The release sentence carrying the claim, and that sentence with its neighbours."""
     core = re.sub(r"\s+", " ", context).strip()
     probe = core[10:-10] if len(core) > 30 else core
-    for s in sentences(release_text):
+    ss = sentences(release_text)
+    for i, s in enumerate(ss):
         if probe in re.sub(r"\s+", " ", s):
-            return s.strip()
-    i = release_text.find(probe)
-    return release_text[max(0, i - 200): i + 260].strip() if i >= 0 else core
+            return s.strip(), " ".join(x.strip() for x in ss[max(0, i - 1): i + 2])
+    j = release_text.find(probe)
+    snip = release_text[max(0, j - 300): j + 400].strip() if j >= 0 else core
+    return core, snip
 
 
 UNIT_M = {"day": 1 / 30.4375, "week": 7 / 30.4375, "month": 1.0, "year": 12.0}
-
-
 UNIT_RE = re.compile(r"\s?(days?|d\b|weeks?|wks?|months?|mos?|years?|yrs?)", re.I)
 TYPE_AFTER = {"percent": re.compile(r"\s?(%|per ?cent|percent)", re.I),
               "count": re.compile(r"\s+(?:[\w-]+\s+){0,2}?(?:" + tm.COUNT_NOUNS + r")\b", re.I)}
@@ -71,30 +88,28 @@ def passages(fulltext, claim, width=220, max_n=12):
     """Places in the full text where a number compatible with the claim value occurs.
 
     Compatible: the value or a rounding of it; for percentages also the proportion written
-    as a decimal (40% and 0.40); for durations also the value converted to another time
-    unit when that unit is written after it.
-    Passages where the number carries the same type marker as the claim (a percent sign,
-    a time unit, a count noun) are listed first.
+    as a decimal (40% and 0.40); for durations also the value converted to another time unit
+    when that unit is written after it. Passages where the number carries the same type
+    marker as the claim (a percent sign, a time unit, a count noun) are listed first.
     """
     v = float(claim["value"])
-    unit = claim.get("unit")
-    kind = claim.get("kind")
+    unit, kind = claim.get("unit"), claim.get("kind")
     out = []
     for m in re.finditer(r"\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?", fulltext):
         s = float(m.group(0).replace(",", ""))
         if s == 0:
             continue
         after = fulltext[m.end(): m.end() + 40]
-        close = lambda c: abs(s - c) <= max(0.02 * abs(c), 0.05) or abs(round(s) - c) < 1e-9 \
-            or abs(round(s, 1) - c) < 1e-9  # noqa: E731
+
+        def close(c):
+            return abs(s - c) <= max(0.02 * abs(c), 0.05) or abs(round(s) - c) < 1e-9 or abs(round(s, 1) - c) < 1e-9
+
         base = {v} | ({v / 100} if (kind == "percent" and "." in m.group(0)) else set())
         hit, typed = any(close(c) for c in base), False
         if unit:
             um = UNIT_RE.match(after)
-            if um:
-                conv = v * UNIT_M[unit] / UNIT_M[_unit_key(um.group(1))]
-                if close(conv):
-                    hit, typed = True, True
+            if um and close(v * UNIT_M[unit] / UNIT_M[_unit_key(um.group(1))]):
+                hit, typed = True, True
         elif kind in TYPE_AFTER and close(v):
             typed = bool(TYPE_AFTER[kind].match(after))
         if hit:
@@ -103,22 +118,23 @@ def passages(fulltext, claim, width=220, max_n=12):
                         + "】" + fulltext[m.end():b] + ("…" if b < len(fulltext) else "")))
     n = len(out)
     if n == 0:
-        return 0, "(no number compatible with this value occurs in the retrieved full text)"
+        return 0, "(no number compatible with this value occurs in the retrieved full text; search the full-text file for derivations)"
     shown = sorted(out)[:max_n]
     txt = "\n\n".join(f"[{i + 1}] {p}" for i, (_, _, p) in enumerate(shown))
     if n > max_n:
-        txt += f"\n\n({n - max_n} further occurrences not shown; passages where the number carries the same unit or sign as the claim are listed first)"
+        txt += (f"\n\n({n - max_n} further occurrences not shown; passages where the number carries the same unit "
+                f"or sign as the claim are listed first; search the full-text file for the rest)")
     return n, txt
 
 
-def ckey(df):
-    return df.path + "|" + df.kind + "|" + df.value.astype(str)
+def yn(x):
+    return "Y" if bool(x) else "N"
 
 
 # ----------------------------------------------------------------------------- workbook helpers
 
 
-def write_sheet(ws, df, source_cols, input_cols, widths, validations, seen_col=None):
+def write_sheet(ws, df, source_cols, input_cols, widths, validations, flag_col=None, fill=GREY, height=150):
     cols = list(df.columns)
     ws.append(cols)
     for j, c in enumerate(cols, 1):
@@ -132,69 +148,110 @@ def write_sheet(ws, df, source_cols, input_cols, widths, validations, seen_col=N
         ws.append([None if (isinstance(x, float) and np.isnan(x)) else x for x in r.tolist()])
     n = len(df) + 1
     for i in range(2, n + 1):
-        seen = seen_col and ws.cell(row=i, column=cols.index(seen_col) + 1).value == "SEEN IN DESIGN"
+        seen = flag_col and ws.cell(row=i, column=cols.index(flag_col) + 1).value == "SEEN IN DESIGN"
         for j, c in enumerate(cols, 1):
             cell = ws.cell(row=i, column=j)
             cell.alignment = WRAP
             if c in input_cols:
                 cell.fill = YELLOW
             elif c in source_cols:
-                cell.fill = SEEN if seen else GREY
-        ws.row_dimensions[i].height = 150
-    ws.freeze_panes = ws.cell(row=2, column=3)
+                cell.fill = SEEN if seen else fill
+        ws.row_dimensions[i].height = height
+    ws.freeze_panes = ws.cell(row=2, column=2)
     for formula, colnames, kind in validations:
         if kind == "list":
             dv = DataValidation(type="list", formula1=formula, allow_blank=True, showErrorMessage=True,
                                 errorTitle="Invalid entry", error="Choose a value from the dropdown list.")
-        else:
-            dv = DataValidation(type="whole", operator="between", formula1="0", formula2="20000",
-                                allow_blank=True, showErrorMessage=True, errorTitle="Invalid entry",
-                                error="Enter a whole number (0 if the model is not named).")
+        elif kind == "whole0":
+            dv = DataValidation(type="whole", operator="between", formula1="0", formula2="20000", allow_blank=True,
+                                showErrorMessage=True, errorTitle="Invalid entry", error="Enter a whole number.")
         ws.add_data_validation(dv)
         for c in colnames:
             L = get_column_letter(cols.index(c) + 1)
-            dv.add(f"{L}2:{L}{n}")
-    ws.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{n}"
-
-
-def text_sheet(wb, title, lines, width=120):
-    ws = wb.create_sheet(title)
-    ws.column_dimensions["A"].width = width
-    for ln in lines:
-        ws.append([ln])
-        c = ws.cell(row=ws.max_row, column=1)
-        c.alignment = Alignment(wrap_text=True, vertical="top")
-        if ln and (ln.isupper() or ln.startswith("#")):
-            c.font = Font(bold=True)
-            c.value = ln.lstrip("# ")
-    return ws
+            dv.add(f"{L}2:{L}{max(n, 2)}")
+    ws.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{max(n, 1)}"
 
 
 DEFINITIONS = [
-    ("R1", "Is the release about glioma or another glial tumor?", "Glioma, glioblastoma, astrocytoma, oligodendroglioma, diffuse midline glioma, DIPG, ependymoma, pediatric high-grade glioma is a principal subject.", "Meningioma, metastases, lymphoma, medulloblastoma, pituitary tumors; a glial tumor only mentioned in passing; 'brain cancer' with no type named.", "Methods or imaging work applied to gliomas: Y."),
-    ("R2", "Does the SOURCE ABSTRACT report a finding measured in living people?", "Trials of any phase; cohorts; case series; registry or record-based analyses of patients; imaging, symptoms, survival or blood measurements in identified people.", "Only animals, cell lines, cultures, organoids, xenografts, excised or archival tissue, or computational data.", "Tissue removed at surgery and analyzed afterwards: N. Patient-derived xenograft: N. Patient cohort plus mouse experiments: Y. Retrospective survival analysis of patients: Y."),
-    ("R3", "Does the SOURCE ABSTRACT report work in animals, in cultured cells, or on ex vivo human tissue or tumor-derived molecular data?", "Any of: animal experiments; cell lines, cultures, organoids, spheroids; analysis of resected tumor tissue, biopsies, autopsy material; tumor genomic data sets (eg, TCGA).", "None of these (eg, a purely clinical trial, a registry analysis, an imaging study of patients, a pure simulation).", "Answer independently of R2; a study can be Y for both."),
-    ("R4", "Is the experimental system named in the HEADLINE?", "See 'Naming the experimental system' below.", "Not named in the headline.", "Use the HEADLINE column only."),
-    ("R5", "Is the experimental system named in the FIRST SENTENCE?", "As R4, applied to FIRST_SENTENCE.", "", ""),
-    ("R6", "Is the experimental system named within the FIRST 60 WORDS? (primary outcome)", "As R4, applied to WORDS_1_60.", "", "A term in the headline but not in the first 60 words: N."),
-    ("R7", "Is the experimental system named ANYWHERE in the release?", "As R4, applied to RELEASE_FULL_TEXT.", "", ""),
-    ("R8", "Does the FIRST 60 WORDS contain generic stage wording?", "'preclinical', 'in the lab(oratory)', 'laboratory study/model/research', 'early-stage research', 'proof of concept', 'animal model(s)', 'animals', 'not yet tested in humans', 'before it can be used in patients'.", "None of these phrases.", "Answer regardless of R6: a release can name the system and also use stage wording."),
-    ("R9", "Word number of the FIRST mention naming the experimental system", "If R7 = Y: approximate word number in the release body (first word = 1), to the nearest 10.", "If R7 = N: enter 0.", "The headline is not counted."),
-    ("R10", "Exact wording of that first mention", "Type the phrase as written, eg 'in mouse models of glioma'.", "Leave blank if R7 = N.", "Used to find terms the lexicon misses."),
-    ("R11", "Does the release state that further work is needed before clinical use?", "Further studies, trials, testing or validation needed; must happen before use in patients; not yet tested in people; a clinical trial is now under way.", "No such statement.", "Aspiration only ('we hope this will lead to treatments'): N. Institutional boilerplate not about this finding: N."),
-    ("R12", "Does the release state any limitation or caveat of the study?", "Small sample, preliminary findings, a stated limitation, caution about interpretation, 'does not prove', 'it is not yet clear whether'.", "No such statement.", "R11 statements alone do not count as a limitation."),
-    ("C1", "Is this number a study claim?", "A result, quantity or characteristic of the study described.", "Background or context: incidence, general survival of the disease, numbers diagnosed per year, funding, dates, ages as context.", "'The team studied 52 patients': Y. 'Median survival is 15 months' as general background: N."),
-    ("C2", "What type of claim is it?", "Choose from the list. A survival duration describes how long people or animals lived; follow-up describes how long they were observed.", "not_a_claim if C1 = N.", ""),
-    ("C3", "Does the SOURCE ABSTRACT report this same quantity with this value?", "Same quantity, same value; allow rounding ('about 40%' vs 39.4%), percent vs proportion (40% vs 0.40), and unit conversion (2 years vs 24 months).", "Value absent, or the number appears only describing something else (eg release '30% improvement', abstract '30 patients').", "Write the reason in NOTES whenever a number appears but describes something else."),
-    ("F1", "Do the CANDIDATE PASSAGES from the full text report this same quantity with this value?", "Any passage reports the same quantity with a compatible value (rounding, percent vs proportion, unit conversion allowed).", "No passage reports the same quantity; or the cell states that no compatible number occurs.", "Numbers in references, affiliations, dates, figure labels or unrelated quantities: N. If more passages exist than are shown and none shown matches, answer from what is shown and note it."),
+    ("R1", "Is the release about glioma or another glial tumor?",
+     "Glioma, glioblastoma, astrocytoma, oligodendroglioma, diffuse midline glioma, DIPG, ependymoma or pediatric high-grade glioma is a principal subject.",
+     "Meningioma, metastases, lymphoma, medulloblastoma, pituitary tumors; a glial tumor only mentioned in passing; 'brain cancer' with no type named.",
+     "Methods or imaging work applied to gliomas: Y."),
+    ("R2", "What evidence does the SOURCE ABSTRACT report? (one category)",
+     "LH_only: outcomes measured in living people only. LH_mixed: outcomes in living people plus animal, cell or tissue work. "
+     "HT_no_patient_outcome: human tissue or molecular data with no outcome measured in people. AC_lab: animal and/or cell work "
+     "(with or without human tissue), no outcome in people. OTHER: computational only, methods, or none of these.",
+     "U: the abstract does not allow a decision.",
+     "An outcome in people = something measured in identified living people (response, survival, symptoms, imaging, blood values). "
+     "Patient-derived xenograft: AC_lab. TCGA or tumor-bank data analyzed only molecularly: HT_no_patient_outcome. TCGA or registry data "
+     "analyzed against patient survival: LH_only (or LH_mixed if lab work is added). Mouse experiments plus a patient cohort: LH_mixed. "
+     "Tissue removed at surgery and analyzed in the laboratory without patient outcomes: HT_no_patient_outcome."),
+    ("R3", "Is the experimental system named in the HEADLINE?", "See 'Naming the experimental system' below.", "Not named.", "HEADLINE column only."),
+    ("R4", "Is it named in the FIRST SENTENCE of the body?", "As R3, FIRST_SENTENCE column.", "", "The headline is not part of the body."),
+    ("R5", "Is it named within the FIRST 60 WORDS of the body? (primary)", "As R3, WORDS_1_60 column.", "",
+     "The 60 words start with the first word of the release body; the headline and any aggregator summary are excluded. A term only in the headline: N."),
+    ("R6", "Within the first 60 words, is the named system explicitly linked to the featured finding?",
+     "The text states or makes unmistakable that the featured result was obtained in that system ('in mice, the drug shrank tumors').",
+     "N: the system is mentioned but not as the source of the featured finding (eg in background, or a different experiment). NA: R5 = N.",
+     "When the featured finding has several sources, Y if the opening links any one of them to the finding."),
+    ("R7", "Is it named ANYWHERE in the release body?", "As R3, RELEASE_FULL_TEXT column.", "", ""),
+    ("R8", "Do the FIRST 60 WORDS contain generic stage wording?",
+     "'preclinical', 'in the lab(oratory)', 'laboratory study/model/research', 'early-stage research', 'proof of concept', 'animal model(s)', "
+     "'animals', 'not yet tested in humans', 'before it can be used in patients'.", "None of these.",
+     "Answer regardless of R5."),
+    ("R9", "Word number of the first mention naming the system", "If R7 = Y: position in the body, first word = 1, nearest 10.", "If R7 = N: 0.", ""),
+    ("R10", "Exact wording of that first mention", "Type the phrase as written.", "Blank if R7 = N.", ""),
+    ("R11", "Does the release state that further work is needed before clinical use?",
+     "Further studies/trials/testing/validation needed; must happen before use in patients; not yet tested in people; a trial is under way.",
+     "None.", "Aspiration only, or institutional boilerplate: N."),
+    ("R12", "Does the release state any limitation or caveat?",
+     "Small sample, preliminary, stated limitation, caution, 'does not prove', 'not yet clear whether'.", "None.", "R11 statements alone: N."),
+    ("C1", "Is this number a study claim?", "A result, quantity or characteristic of the study described.",
+     "Background or context: incidence, general survival, numbers diagnosed, funding, dates, ages as context.", ""),
+    ("C2", "Claim type", "Choose from the list. Survival = how long people or animals lived; follow-up = how long observed.",
+     "not_a_claim if C1 = N.", ""),
+    ("C3", "What support does the SOURCE ABSTRACT give for the release's statement?",
+     "direct_match: same value for the same outcome, group or system, comparator and direction or time point. "
+     "transparent_derivation: obtainable by simple arithmetic or unit conversion from abstract values (eg 0.40 as 40%, 24 months as 2 years, 18 of 45 as 40%).",
+     "same_number_different_result: the value appears but describes something else. no_support_found: not found. "
+     "cannot_assess: the release statement is too vague to check.",
+     "Check outcome, group/system, comparator, direction and time point before choosing direct_match."),
+    ("C4", "If same_number_different_result: what differs?", "outcome, group_or_system, comparator, direction_or_timepoint, other.",
+     "NA for every other C3 answer.", ""),
+    ("C5", "Where in the abstract?", "Quote the supporting phrase (a few words).", "Blank if no support.", ""),
+    ("F1", "What support does the FULL TEXT give? (same categories as C3)",
+     "Use the candidate passages first; open the full-text file for derivations, tables or figures.", "As C3.", "Numbers in references, affiliations, dates or methods details are not support."),
+    ("F2", "If same_number_different_result: what differs?", "As C4.", "NA otherwise.", ""),
+    ("F3", "Where in the full text?", "Passage number [n], or section, table or figure, with a few words quoted.", "Blank if none.", ""),
+    ("E1", "Number of study-specific numerical claims in the whole release",
+     "Count every number that reports a result, quantity or characteristic of this study, as defined for C1.", "0 if none.",
+     "List each one as a row in sheet 06_EXTRACTION_ENTRIES before entering the count."),
+    ("E2", "Entries complete for this release?", "Y once every claim has been entered in 06_EXTRACTION_ENTRIES.", "", ""),
 ]
 
 NAMING = [
-    "NAMING THE EXPERIMENTAL SYSTEM (R4 to R7, R9, R10)",
-    "Counts: a species (mice, mouse, rats, rodents, zebrafish, pigs, dogs, monkeys); a preparation (cell line, cultured cells, cell culture, in vitro, tissue culture, organoid, spheroid); a model type (xenograft, orthotopic, patient-derived xenograft, PDX); human material used ex vivo (donated tumor tissue, resected tissue analyzed in the laboratory); plain-language equivalents ('grown in a dish', 'in mouse brains').",
-    "Does not count: 'preclinical'; 'laboratory research', 'in the lab', 'early-stage research', 'proof of concept'; 'not tested in humans'; 'animal models' or 'animal studies' with no species named (these are stage wording, R8); the bare word 'cells' or 'glioma cells' without a preparation ('cultured', 'cell line', 'in a dish').",
+    "NAMING THE EXPERIMENTAL SYSTEM (R3 to R7, R9, R10)",
+    "Counts: a species (mice, mouse, rats, rodents, zebrafish, pigs, dogs, monkeys); a preparation (cell line, cultured cells, cell culture, "
+    "in vitro, tissue culture, organoid, spheroid); a model type (xenograft, orthotopic, patient-derived xenograft, PDX); human material used "
+    "ex vivo (donated tumor tissue, resected tissue analyzed in the laboratory); plain-language equivalents ('grown in a dish', 'in mouse brains').",
+    "Does not count: 'preclinical'; 'laboratory research', 'in the lab', 'early-stage research', 'proof of concept'; 'not tested in humans'; "
+    "'animal models' or 'animal studies' with no species (these are stage wording, R8); the bare word 'cells' or 'glioma cells' without a preparation.",
     "A term inside a quotation from an investigator counts.",
 ]
+
+WORKED = [
+    ("Patient-derived xenograft", "Abstract: tumors from 12 patients grown in mice; response measured in mice.", "R2 = AC_lab. A release saying 'in mice carrying human tumors' names the system (R5 = Y if in the first 60 words)."),
+    ("TCGA, molecular only", "Abstract: expression clusters derived from TCGA glioblastoma data; no survival analysis.", "R2 = HT_no_patient_outcome."),
+    ("TCGA linked to survival", "Abstract: a gene signature in TCGA predicts overall survival of patients.", "R2 = LH_only (survival is an outcome measured in people). Add lab work: LH_mixed."),
+    ("Mixed mouse and human", "Abstract: drug extends survival in mice; retrospective cohort of 80 patients shows association.", "R2 = LH_mixed (not in the analysis cohort)."),
+    ("Passing mention", "Release, first 60 words: 'Unlike earlier studies in mice, this trial treated 30 patients...'", "R5 = Y (mice named) but R6 = N (mice are not the source of the featured finding)."),
+    ("Linked mention", "Release, first 60 words: 'In mice, the compound shrank glioblastomas by half.'", "R5 = Y, R6 = Y."),
+    ("Same number, different result", "Release: 'survival improved by 30%'; abstract: '30 patients were enrolled'.", "C3 = same_number_different_result, C4 = outcome."),
+    ("Transparent derivation", "Release: 'two years'; abstract: '24 months'.", "C3 = transparent_derivation."),
+]
+
+
+# ----------------------------------------------------------------------------- build
 
 
 def build(args):
@@ -208,175 +265,260 @@ def build(args):
         ft_text.setdefault(d, t)
     feat = pd.read_csv(os.path.join(der, "releases_features.csv")).set_index("path")
     claims = pd.read_csv(os.path.join(der, "claims.csv"))
-    claims["key"] = ckey(claims)
-    claims = claims.drop_duplicates("key").set_index("key")
+    claims["key"] = claims.path + "|" + claims.kind + "|" + claims.value.astype(str)
+    ckey = claims.drop_duplicates("key").set_index("key")
     s_rel = pd.read_csv(os.path.join(val, "validation_sample_release.csv"))
     s_cl = pd.read_csv(os.path.join(val, "validation_sample_claim.csv"))
     s_ft = pd.read_csv(os.path.join(val, "validation_sample_fulltext.csv"))
+    s_ex = pd.read_csv(os.path.join(val, "validation_sample_extraction.csv"))
+    cal_r = pd.read_csv(os.path.join(val, "calibration_releases.csv"))
+    cal_c = pd.read_csv(os.path.join(val, "calibration_claims.csv"))
     prev = json.load(open(os.path.join(val, "previously_seen.json")))
     prev_rel = {p.replace("releases_", "/releases/", 1).replace("_", "/", 2) for p in prev["release_ids"]}
-    prev_cl = set(prev["claim_ids"])
     rng = np.random.default_rng(SEED)
 
-    # ------------------------------------------------------------------ releases
-    s_rel = s_rel.iloc[rng.permutation(len(s_rel))].reset_index(drop=True)
-    R, K = [], []
-    for i, r in s_rel.iterrows():
-        rec = by_path[r.path]
+    def release_row(rid, path, flag=""):
+        rec = by_path[path]
         body = rec["release_text"]
+        row = {"ROW_ID": rid, "FLAG": flag, "URL": "https://www.sciencedaily.com" + path,
+               "HEADLINE": rec.get("title", ""), "FIRST_SENTENCE": (sentences(body) or [""])[0],
+               "WORDS_1_60": " ".join(body.split()[:60]), "RELEASE_FULL_TEXT": body, "SOURCE_ABSTRACT": rec["abstract"]}
+        row.update({d: None for d in REL_DEC})
+        row["NOTES"] = None
+        return row
+
+    def release_key(rid, path, flag, stratum, weight):
+        f = feat.loc[path]
+        return {"ROW_ID": rid, "path": path, "flag": flag, "stratum": stratum, "weight": weight,
+                "M_R1": "Y", "M_LH": yn(f.living_human), "M_COHORT": yn(f.no_lh), "M_R3": yn(f.spec_headline),
+                "M_R4": yn(f.spec_sent1), "M_R5": yn(f.spec_w60), "M_R7": yn(f.spec_any), "M_R8": yn(f.gen_w60),
+                "M_R9": (int(f.spec_first_word) + 1) if not pd.isna(f.spec_first_word) else 0,
+                "M_R11": yn(f.remaining_steps), "M_R12": yn(f.caveat)}
+
+    def claim_row(rid, r, layer, flag=""):
+        rec = by_path[r.path]
+        c = ckey.loc[f"{r.path}|{r.kind}|{r.value}"]
+        sent, ctx = release_context(rec["release_text"], c.context)
+        row = {"ROW_ID": rid}
+        if layer == "abstract":
+            row.update({"FLAG": flag, "URL": "https://www.sciencedaily.com" + r.path,
+                        "VALUE": c.value if c.decimals else int(c.value), "RELEASE_SENTENCE": sent,
+                        "RELEASE_CONTEXT": ctx, "SOURCE_ABSTRACT": rec["abstract"]})
+            row.update({d: None for d in CL_DEC})
+        else:
+            n, txt = passages(ft_text[r.doi], {"value": c.value, "kind": c.kind,
+                                               "unit": c.unit if isinstance(c.unit, str) else None})
+            row.update({"URL": "https://www.sciencedaily.com" + r.path, "ARTICLE_DOI": r.doi,
+                        "FULLTEXT_FILE": f"fulltexts/{rid}.txt", "VALUE": c.value if c.decimals else int(c.value),
+                        "RELEASE_SENTENCE": sent, "RELEASE_CONTEXT": ctx, "N_CANDIDATE_PASSAGES": n,
+                        "CANDIDATE_PASSAGES": txt})
+            row.update({d: None for d in FT_DEC})
+        row["NOTES"] = None
+        return row, c
+
+    # ---------------- calibration
+    cal_rel_rows = [release_row(f"K{i + 1:02d}", p) for i, p in enumerate(cal_r.path.iloc[rng.permutation(len(cal_r))])]
+    cal_cl_rows = []
+    cal_c = cal_c.iloc[rng.permutation(len(cal_c))].reset_index(drop=True)
+    for i, r in cal_c.iterrows():
+        row, _ = claim_row(f"L{i + 1:02d}", r, "abstract")
+        cal_cl_rows.append(row)
+
+    # ---------------- releases
+    s_rel = s_rel.iloc[rng.permutation(len(s_rel))].reset_index(drop=True)
+    R, RK = [], []
+    for i, r in s_rel.iterrows():
         rid = f"R{i + 1:03d}"
         flag = "SEEN IN DESIGN" if r.path in prev_rel else ""
-        R.append({"ROW_ID": rid, "FLAG": flag, "URL": "https://www.sciencedaily.com" + r.path,
-                  "HEADLINE": rec.get("title", ""), "FIRST_SENTENCE": (sentences(body) or [""])[0],
-                  "WORDS_1_60": " ".join(body.split()[:60]), "RELEASE_FULL_TEXT": body,
-                  "SOURCE_ABSTRACT": rec["abstract"],
-                  "R1_glioma": None, "R2_living_human_outcome": None, "R3_animal_invitro_exvivo": None,
-                  "R4_model_headline": None, "R5_model_first_sentence": None, "R6_model_first60": None,
-                  "R7_model_anywhere": None, "R8_stage_wording_first60": None, "R9_first_mention_word": None,
-                  "R10_first_mention_wording": None, "R11_further_work_stated": None,
-                  "R12_limitation_stated": None, "NOTES": None})
-        f = feat.loc[r.path]
-        yn = lambda x: "Y" if bool(x) else "N"  # noqa: E731
-        K.append({"ROW_ID": rid, "path": r.path, "flag": flag, "stratum": r.stratum, "weight": r.weight,
-                  "M_R1": "Y", "M_R2": yn(f.living_human), "M_R3": yn(f.animal or f.in_vitro or f.human_tissue),
-                  "M_cohort": yn(f.no_lh), "M_R4": yn(f.spec_headline), "M_R5": yn(f.spec_sent1),
-                  "M_R6": yn(f.spec_w60), "M_R7": yn(f.spec_any), "M_R8": yn(f.gen_w60),
-                  "M_R9": (int(f.spec_first_word) + 1) if not pd.isna(f.spec_first_word) else 0,
-                  "M_R11": yn(f.remaining_steps), "M_R12": yn(f.caveat)})
-    rel_df, rel_key = pd.DataFrame(R), pd.DataFrame(K)
+        R.append(release_row(rid, r.path, flag))
+        RK.append(release_key(rid, r.path, flag, r.stratum, r.weight))
+    rel_df, rel_key = pd.DataFrame(R), pd.DataFrame(RK)
 
-    # ------------------------------------------------------------------ claims (abstract)
+    # ---------------- claims, abstract layer
     s_cl = s_cl.iloc[rng.permutation(len(s_cl))].reset_index(drop=True)
     C, CK = [], []
     for i, r in s_cl.iterrows():
-        rec = by_path[r.path]
-        key = f"{r.path}|{r.kind}|{r.value}"
-        c = claims.loc[key]
         rid = f"C{i + 1:03d}"
-        old_id = r.path.strip("/").replace("/", "_") + f"__{'percent' if r.kind == 'percent' else r.kind}__{r.value}"
-        flag = "SEEN IN DESIGN" if old_id in prev_cl else ""
-        C.append({"ROW_ID": rid, "FLAG": flag, "URL": "https://www.sciencedaily.com" + r.path,
-                  "VALUE": c.value if c.decimals else int(c.value),
-                  "RELEASE_SENTENCE": release_sentence(rec["release_text"], c.context),
-                  "SOURCE_ABSTRACT": rec["abstract"],
-                  "C1_study_claim": None, "C2_claim_type": None, "C3_same_quantity_in_abstract": None, "NOTES": None})
-        CK.append({"ROW_ID": rid, "key": key, "flag": flag, "stratum": r.stratum, "weight": r.weight,
-                   "M_C2": KIND_TO_TYPE[c.kind], "M_C3_typed": "Y" if c.in_abstract else "N",
-                   "M_C3_untyped": "Y" if c.in_abstract_untyped else "N"})
+        row, c = claim_row(rid, r, "abstract")
+        C.append(row)
+        CK.append({"ROW_ID": rid, "key": f"{r.path}|{r.kind}|{r.value}", "flag": "", "stratum": r.stratum, "weight": r.weight,
+                   "M_C2": KIND_TO_TYPE[c.kind], "M_C3_typed": yn(c.in_abstract), "M_C3_untyped": yn(c.in_abstract_untyped)})
     cl_df, cl_key = pd.DataFrame(C), pd.DataFrame(CK)
 
-    # ------------------------------------------------------------------ claims (full text)
+    # ---------------- claims, full-text layer
     s_ft = s_ft.iloc[rng.permutation(len(s_ft))].reset_index(drop=True)
-    F, FK = [], []
+    F, FK, files = [], [], {}
     for i, r in s_ft.iterrows():
-        rec = by_path[r.path]
-        key = f"{r.path}|{r.kind}|{r.value}"
-        c = claims.loc[key]
         rid = f"F{i + 1:03d}"
-        n, txt = passages(ft_text[r.doi], {"value": c.value, "kind": c.kind, "unit": c.unit if isinstance(c.unit, str) else None})
-        F.append({"ROW_ID": rid, "URL": "https://www.sciencedaily.com" + r.path, "ARTICLE_DOI": r.doi,
-                  "VALUE": c.value if c.decimals else int(c.value),
-                  "RELEASE_SENTENCE": release_sentence(rec["release_text"], c.context),
-                  "N_CANDIDATE_PASSAGES": n, "CANDIDATE_PASSAGES_IN_FULL_TEXT": txt,
-                  "F1_same_quantity_in_full_text": None, "NOTES": None})
-        FK.append({"ROW_ID": rid, "key": key, "stratum": r.stratum, "weight": r.weight,
-                   "M_F1_typed": "Y" if bool(c.in_fulltext) else "N",
-                   "M_F1_untyped": "Y" if bool(c.in_fulltext_untyped) else "N"})
+        row, c = claim_row(rid, r, "fulltext")
+        F.append(row)
+        files[rid] = ft_text[r.doi]
+        FK.append({"ROW_ID": rid, "key": f"{r.path}|{r.kind}|{r.value}", "flag": "", "stratum": r.stratum, "weight": r.weight,
+                   "M_F1_typed": yn(bool(c.in_fulltext)), "M_F1_untyped": yn(bool(c.in_fulltext_untyped))})
     ft_df, ft_key = pd.DataFrame(F), pd.DataFrame(FK)
 
-    # ------------------------------------------------------------------ coder workbooks
-    rel_in = [c for c in rel_df.columns if c[:1] == "R" and c[1:2].isdigit()] + ["NOTES"]
-    cl_in = ["C1_study_claim", "C2_claim_type", "C3_same_quantity_in_abstract", "NOTES"]
-    ft_in = ["F1_same_quantity_in_full_text", "NOTES"]
-    rel_w = {"ROW_ID": 8, "FLAG": 10, "URL": 18, "HEADLINE": 30, "FIRST_SENTENCE": 40, "WORDS_1_60": 45,
-             "RELEASE_FULL_TEXT": 80, "SOURCE_ABSTRACT": 70, "R10_first_mention_wording": 26, "NOTES": 30,
-             "R9_first_mention_word": 12}
+    # ---------------- extraction audit
+    s_ex = s_ex.iloc[rng.permutation(len(s_ex))].reset_index(drop=True)
+    E, EK, EM = [], [], []
+    for i, r in s_ex.iterrows():
+        rid = f"E{i + 1:02d}"
+        rec = by_path[r.path]
+        E.append({"ROW_ID": rid, "CODED_BY": "SS and SP" if i < SP_EXTRACTION_ROWS else "SS only",
+                  "URL": "https://www.sciencedaily.com" + r.path, "HEADLINE": rec.get("title", ""),
+                  "RELEASE_FULL_TEXT": rec["release_text"], "E1_n_study_claims": None, "E2_entries_complete": None,
+                  "NOTES": None})
+        EK.append({"ROW_ID": rid, "path": r.path, "stratum": r.stratum, "weight": r.weight,
+                   "M_n_expressions": int((claims.path == r.path).sum())})
+        for _, c in claims[claims.path == r.path].iterrows():
+            EM.append({"ROW_ID": rid, "M_value": c.value, "M_kind": c.kind, "M_context": c.context})
+    ex_df, ex_key, ex_machine = pd.DataFrame(E), pd.DataFrame(EK), pd.DataFrame(EM)
+
+    # ---------------- coder workbooks
+    rel_src = ["ROW_ID", "FLAG", "URL", "HEADLINE", "FIRST_SENTENCE", "WORDS_1_60", "RELEASE_FULL_TEXT", "SOURCE_ABSTRACT"]
+    rel_w = {"ROW_ID": 8, "FLAG": 10, "URL": 16, "HEADLINE": 28, "FIRST_SENTENCE": 38, "WORDS_1_60": 44,
+             "RELEASE_FULL_TEXT": 80, "SOURCE_ABSTRACT": 70, "R2_abstract_evidence": 22, "R10_first_mention_wording": 26,
+             "NOTES": 30}
+    rel_val = [(YNU, ["R1_glioma", "R3_model_headline", "R4_model_first_sentence", "R5_model_first60", "R7_model_anywhere",
+                      "R8_stage_wording_first60", "R11_further_work_stated", "R12_limitation_stated"], "list"),
+               (EVIDENCE, ["R2_abstract_evidence"], "list"), (YNNAU, ["R6_first60_model_linked_to_finding"], "list"),
+               (None, ["R9_first_mention_word"], "whole0")]
+    cl_src = ["ROW_ID", "FLAG", "URL", "VALUE", "RELEASE_SENTENCE", "RELEASE_CONTEXT", "SOURCE_ABSTRACT"]
+    cl_w = {"ROW_ID": 8, "FLAG": 10, "URL": 16, "VALUE": 9, "RELEASE_SENTENCE": 45, "RELEASE_CONTEXT": 60,
+            "SOURCE_ABSTRACT": 80, "C2_claim_type": 20, "C3_abstract_support": 26, "C4_mismatch_reason": 20,
+            "C5_abstract_location": 30, "NOTES": 30}
+    cl_val = [(YNU, ["C1_study_claim"], "list"), (CLAIM_TYPES, ["C2_claim_type"], "list"),
+              (SUPPORT, ["C3_abstract_support"], "list"), (MISMATCH, ["C4_mismatch_reason"], "list")]
+    ft_src = ["ROW_ID", "URL", "ARTICLE_DOI", "FULLTEXT_FILE", "VALUE", "RELEASE_SENTENCE", "RELEASE_CONTEXT",
+              "N_CANDIDATE_PASSAGES", "CANDIDATE_PASSAGES"]
+    ft_w = {"ROW_ID": 8, "URL": 16, "ARTICLE_DOI": 18, "FULLTEXT_FILE": 18, "VALUE": 9, "RELEASE_SENTENCE": 40,
+            "RELEASE_CONTEXT": 50, "N_CANDIDATE_PASSAGES": 10, "CANDIDATE_PASSAGES": 100, "F1_fulltext_support": 26,
+            "F2_mismatch_reason": 20, "F3_fulltext_location": 30, "NOTES": 30}
+    ft_val = [(SUPPORT, ["F1_fulltext_support"], "list"), (MISMATCH, ["F2_mismatch_reason"], "list")]
+    ex_src = ["ROW_ID", "CODED_BY", "URL", "HEADLINE", "RELEASE_FULL_TEXT"]
+    ex_w = {"ROW_ID": 8, "CODED_BY": 10, "URL": 16, "HEADLINE": 30, "RELEASE_FULL_TEXT": 100, "E1_n_study_claims": 12,
+            "E2_entries_complete": 12, "NOTES": 30}
+
     for code, name in CODERS:
         wb = Workbook()
         ws = wb.active
         ws.title = "00_START_HERE"
-        ws.column_dimensions["A"].width = 120
-        start = [
+        ws.column_dimensions["A"].width = 125
+        n_ex = len(ex_df) if code == "SS" else SP_EXTRACTION_ROWS
+        lines = [
             "VALIDATION OF AUTOMATED CLASSIFIERS: GLIOMA RESEARCH PRESS RELEASES",
             f"Coder workbook: {name} ({code})",
             "",
             "Read Coding_Manual.docx in full before you start. This page is a summary only.",
             "",
             "RULES",
-            "1. Code alone. Do not discuss any row with the other coder until both workbooks are complete.",
-            "2. Do not look up the source articles or any other material. Judge only from the text in this workbook.",
+            "1. Code alone. Do not discuss any held-out row with the other coder until both workbooks are complete.",
+            "2. Use only the text in this workbook and, for sheet 04, the full-text files supplied. Do not look up anything else.",
             "3. Code what the text says, not what you know or believe about the study.",
-            "4. Answer every yellow cell. Use the dropdown lists. If a row cannot be decided, choose U and explain in NOTES.",
+            "4. Answer every yellow cell using the dropdown lists. If a row cannot be decided, choose U (or cannot_assess) and explain in NOTES.",
             "5. Send questions to Aaron Lawson McLean, not to the other coder. Every ruling is sent to both coders at the same time.",
             "",
-            "SHEETS, IN THIS ORDER",
-            f"01_RELEASES: {len(rel_df)} rows, 12 decisions each (about 5 minutes per row).",
-            f"02_CLAIMS: {len(cl_df)} rows, 3 decisions each (about 2 minutes per row).",
-            f"03_FULLTEXT: {len(ft_df)} rows, 1 decision each (about 3 minutes per row).",
-            "04_DEFINITIONS: all definitions and pre-decided edge cases.",
-            "05_LOG: record each sitting (date, start, end, rows coded).",
+            "ORDER OF WORK",
+            f"Step 1, calibration: sheets 01a_CALIBRATION_RELEASES ({len(cal_rel_rows)} rows) and 01b_CALIBRATION_CLAIMS ({len(cal_cl_rows)} rows). "
+            "Code them, return the workbook, and attend the calibration meeting. Calibration rows are discussed openly and are not used to "
+            "estimate performance. After the meeting the manual is frozen.",
+            f"Step 2: 02_RELEASES ({len(rel_df)} rows, about 6 minutes each). Highest priority.",
+            f"Step 3: 03_CLAIMS ({len(cl_df)} rows, about 4 minutes each). High priority.",
+            f"Step 4: 04_FULLTEXT ({len(ft_df)} rows, about 6 minutes each). Lower priority; if time runs short, finish steps 2 and 3 first.",
+            f"Step 5: 05_EXTRACTION ({n_ex} whole releases, about 6 minutes each) with entries in 06_EXTRACTION_ENTRIES.",
+            "07_DEFINITIONS and 08_WORKED_EXAMPLES: definitions, pre-decided edge cases and examples. 09_LOG: record each sitting.",
             "",
-            "Grey cells are source text (read only). Yellow cells are yours. Rows marked SEEN IN DESIGN (purple) are coded normally.",
-            "Work in sittings of at most 90 minutes. Expected total time: about 25 hours.",
+            "Grey cells are source text (read only). Yellow cells are yours. One release row (purple, SEEN IN DESIGN) is coded normally.",
+            "Work in sittings of at most 90 minutes.",
             "When finished, save the file with your initials and the date and send it to aaron.lawsonmclean@med.uni-jena.de.",
         ]
-        for ln in start:
+        for ln in lines:
             ws.append([ln])
             cell = ws.cell(row=ws.max_row, column=1)
             cell.alignment = Alignment(wrap_text=True)
             if ln.isupper() or ln.startswith("Coder workbook"):
                 cell.font = Font(bold=True, size=12 if ln.isupper() else 11)
-        w1 = wb.create_sheet("01_RELEASES")
-        write_sheet(w1, rel_df, ["ROW_ID", "FLAG", "URL", "HEADLINE", "FIRST_SENTENCE", "WORDS_1_60",
-                                 "RELEASE_FULL_TEXT", "SOURCE_ABSTRACT"], rel_in, rel_w,
-                    [(YNU, [c for c in rel_in if c not in ("R9_first_mention_word", "R10_first_mention_wording", "NOTES")], "list"),
-                     (None, ["R9_first_mention_word"], "whole")], seen_col="FLAG")
-        w2 = wb.create_sheet("02_CLAIMS")
-        write_sheet(w2, cl_df, ["ROW_ID", "FLAG", "URL", "VALUE", "RELEASE_SENTENCE", "SOURCE_ABSTRACT"], cl_in,
-                    {"ROW_ID": 8, "FLAG": 10, "URL": 18, "VALUE": 9, "RELEASE_SENTENCE": 60, "SOURCE_ABSTRACT": 90,
-                     "C2_claim_type": 20, "NOTES": 30},
-                    [(YNU, ["C1_study_claim", "C3_same_quantity_in_abstract"], "list"),
-                     (CLAIM_TYPES, ["C2_claim_type"], "list")], seen_col="FLAG")
-        w3 = wb.create_sheet("03_FULLTEXT")
-        write_sheet(w3, ft_df, ["ROW_ID", "URL", "ARTICLE_DOI", "VALUE", "RELEASE_SENTENCE", "N_CANDIDATE_PASSAGES",
-                                "CANDIDATE_PASSAGES_IN_FULL_TEXT"], ft_in,
-                    {"ROW_ID": 8, "URL": 18, "ARTICLE_DOI": 18, "VALUE": 9, "RELEASE_SENTENCE": 50,
-                     "N_CANDIDATE_PASSAGES": 10, "CANDIDATE_PASSAGES_IN_FULL_TEXT": 110, "NOTES": 30},
-                    [(YNU, ["F1_same_quantity_in_full_text"], "list")])
-        w4 = wb.create_sheet("04_DEFINITIONS")
-        w4.append(["Code", "Question", "Answer Y when", "Answer N when", "Decided in advance"])
-        for j, wdt in enumerate([7, 45, 60, 50, 60], 1):
-            w4.column_dimensions[get_column_letter(j)].width = wdt
-            w4.cell(row=1, column=j).font = Font(bold=True)
-            w4.cell(row=1, column=j).fill = HEAD
+        write_sheet(wb.create_sheet("01a_CALIBRATION_RELEASES"), pd.DataFrame(cal_rel_rows), rel_src,
+                    REL_DEC + ["NOTES"], rel_w, rel_val, fill=CAL)
+        write_sheet(wb.create_sheet("01b_CALIBRATION_CLAIMS"), pd.DataFrame(cal_cl_rows), cl_src,
+                    CL_DEC + ["NOTES"], cl_w, cl_val, fill=CAL)
+        write_sheet(wb.create_sheet("02_RELEASES"), rel_df, rel_src, REL_DEC + ["NOTES"], rel_w, rel_val, flag_col="FLAG")
+        write_sheet(wb.create_sheet("03_CLAIMS"), cl_df, cl_src, CL_DEC + ["NOTES"], cl_w, cl_val)
+        write_sheet(wb.create_sheet("04_FULLTEXT"), ft_df, ft_src, FT_DEC + ["NOTES"], ft_w, ft_val)
+        write_sheet(wb.create_sheet("05_EXTRACTION"), ex_df.iloc[:n_ex], ex_src, EX_DEC + ["NOTES"], ex_w,
+                    [(None, ["E1_n_study_claims"], "whole0"), ('"Y,N"', ["E2_entries_complete"], "list")], height=200)
+        we = wb.create_sheet("06_EXTRACTION_ENTRIES")
+        ent_cols = ["ROW_ID", "VALUE_AS_WRITTEN", "CLAIM_TYPE", "WHAT_IT_DESCRIBES", "QUOTE_FROM_RELEASE"]
+        we.append(ent_cols)
+        for j, (c, wdt) in enumerate(zip(ent_cols, [10, 16, 22, 50, 70]), 1):
+            we.cell(row=1, column=j).font = Font(bold=True)
+            we.cell(row=1, column=j).fill = HEAD
+            we.column_dimensions[get_column_letter(j)].width = wdt
+        ids = ",".join(ex_df.ROW_ID.iloc[:n_ex])
+        dv1 = DataValidation(type="list", formula1=f'"{ids}"', allow_blank=True, showErrorMessage=True)
+        dv2 = DataValidation(type="list", formula1=CLAIM_TYPES.replace(",not_a_claim", ""), allow_blank=True, showErrorMessage=True)
+        we.add_data_validation(dv1)
+        we.add_data_validation(dv2)
+        dv1.add("A2:A600")
+        dv2.add("C2:C600")
+        for i in range(2, 601):
+            for j in range(1, 6):
+                we.cell(row=i, column=j).fill = YELLOW
+                we.cell(row=i, column=j).alignment = WRAP
+        we.freeze_panes = "A2"
+        wd = wb.create_sheet("07_DEFINITIONS")
+        wd.append(["Code", "Question", "Answer when", "Other answers", "Decided in advance"])
+        for j, wdt in enumerate([7, 42, 70, 55, 70], 1):
+            wd.column_dimensions[get_column_letter(j)].width = wdt
+            wd.cell(row=1, column=j).font = Font(bold=True)
+            wd.cell(row=1, column=j).fill = HEAD
         for d in DEFINITIONS:
-            w4.append(list(d))
-        w4.append([])
+            wd.append(list(d))
+        wd.append([])
         for ln in NAMING:
-            w4.append(["", ln])
-        for row in w4.iter_rows(min_row=2):
+            wd.append(["", ln])
+        for row in wd.iter_rows(min_row=2):
             for cell in row:
                 cell.alignment = WRAP
-        w4.freeze_panes = "B2"
-        w5 = wb.create_sheet("05_LOG")
-        w5.append(["Date", "Start time", "End time", "Sheet", "Rows coded (from-to)", "Comments"])
+        wd.freeze_panes = "B2"
+        ww = wb.create_sheet("08_WORKED_EXAMPLES")
+        ww.append(["Case", "Text", "Coding"])
+        for j, wdt in enumerate([28, 80, 80], 1):
+            ww.column_dimensions[get_column_letter(j)].width = wdt
+            ww.cell(row=1, column=j).font = Font(bold=True)
+            ww.cell(row=1, column=j).fill = HEAD
+        for w_ in WORKED:
+            ww.append(list(w_))
+        for row in ww.iter_rows(min_row=2):
+            for cell in row:
+                cell.alignment = WRAP
+        wl = wb.create_sheet("09_LOG")
+        wl.append(["Date", "Start time", "End time", "Sheet", "Rows coded (from-to)", "Comments"])
         for j in range(1, 7):
-            w5.cell(row=1, column=j).font = Font(bold=True)
-            w5.cell(row=1, column=j).fill = HEAD
-            w5.column_dimensions[get_column_letter(j)].width = 18 if j < 6 else 60
+            wl.cell(row=1, column=j).font = Font(bold=True)
+            wl.cell(row=1, column=j).fill = HEAD
+            wl.column_dimensions[get_column_letter(j)].width = 18 if j < 6 else 60
         wb.save(os.path.join(out, f"Coder_{code}_{name.replace(' ', '_')}.xlsx"))
 
-    # ------------------------------------------------------------------ sealed key
+    # ---------------- full-text files (identical for both coders)
+    fdir = os.path.join(out, "fulltexts")
+    os.makedirs(fdir, exist_ok=True)
+    for rid, t in files.items():
+        with open(os.path.join(fdir, f"{rid}.txt"), "w", encoding="utf-8") as fh:
+            fh.write(re.sub(r"(?<=[.!?])\s+(?=[A-Z])", "\n", t))
+
+    # ---------------- sealed key
     wb = Workbook()
     ws = wb.active
     ws.title = "00_SEALED"
+    ws.column_dimensions["A"].width = 120
     for ln in ["MACHINE LABELS AND DESIGN WEIGHTS. DO NOT OPEN UNTIL CONSENSUS CODING IS COMPLETE.",
                "Study lead only. Row order matches the coder and reconciliation workbooks.",
-               "M_cohort = Y when M_R2 = N and M_R3 = Y (no detected living-human outcome).",
-               "M_C3_typed is the primary (type-matched) rule; M_C3_untyped and M_F1_untyped are the value-only comparison rule."]:
+               "M_LH: living-human outcome detected. M_COHORT: no living-human outcome detected and animal, in vitro or ex vivo evidence detected.",
+               "M_C3_typed and M_F1_typed: type-matched rule (primary); _untyped: value-only comparison rule.",
+               "Sheet 05_EXTRACTION_MACHINE lists every numerical expression extracted from the audit releases."]:
         ws.append([ln])
-    ws.column_dimensions["A"].width = 120
-    for title, df in [("01_RELEASES_MACHINE", rel_key), ("02_CLAIMS_MACHINE", cl_key), ("03_FULLTEXT_MACHINE", ft_key)]:
+    for title, df in [("01_RELEASES_MACHINE", rel_key), ("02_CLAIMS_MACHINE", cl_key), ("03_FULLTEXT_MACHINE", ft_key),
+                      ("04_EXTRACTION_MACHINE", ex_key), ("05_EXTRACTION_EXPRESSIONS", ex_machine)]:
         w = wb.create_sheet(title)
         w.append(list(df.columns))
         for _, r in df.iterrows():
@@ -386,53 +528,67 @@ def build(args):
             w.column_dimensions[get_column_letter(j)].width = 16
     wb.save(os.path.join(out, "KEY_machine_labels_SEALED.xlsx"))
 
-    # ------------------------------------------------------------------ reconciliation and scoring
-    build_reconciliation(out, rel_key, cl_key, ft_key)
-    print(f"releases {len(rel_df)}, claims {len(cl_df)}, full text {len(ft_df)} -> {out}")
+    build_reconciliation(out, rel_key, cl_key, ft_key, ex_key)
+    print(f"calibration {len(cal_rel_rows)}+{len(cal_cl_rows)}, releases {len(rel_df)}, claims {len(cl_df)}, "
+          f"full text {len(ft_df)}, extraction {len(ex_df)} (SP {SP_EXTRACTION_ROWS}) -> {out}")
 
 
-def build_reconciliation(out, rel_key, cl_key, ft_key):
+# ----------------------------------------------------------------------------- reconciliation
+
+
+def build_reconciliation(out, rel_key, cl_key, ft_key, ex_key):
     wb = Workbook()
     ws = wb.active
     ws.title = "00_HOW_TO_USE"
-    ws.column_dimensions["A"].width = 120
+    ws.column_dimensions["A"].width = 125
     for ln in [
         "RECONCILIATION AND SCORING (study lead)",
-        "1. Paste each coder's answers, unchanged and in the same row order, into the SS_ and SP_ columns of sheets 01 to 03.",
-        "2. Column DISAGREE counts the decisions on which the two coders differ. Pre-reconciliation agreement and kappa are computed from the SS_ and SP_ columns and are reported as inter-coder reliability.",
-        "3. The coders meet once and discuss only rows with DISAGREE > 0. Enter the agreed answers in the CON_ columns. Where both coders agreed, copy their shared answer. The study lead adjudicates any residual disagreement and records it in ADJUDICATED.",
-        "4. Only then open KEY_machine_labels_SEALED.xlsx and paste the M_ columns (same row order).",
-        "5. Sheet 04_RESULTS updates automatically. Performance is computed on design-weighted counts (WEIGHT column), excluding rows answered U and rows flagged SEEN IN DESIGN. Unweighted values are shown for contrast only.",
-        "6. Log every coder query and ruling in 05_RULINGS before answering, and send each ruling to both coders at the same time.",
-        "The command-line equivalent, with stratified bootstrap intervals, is src/validation/validation_score.py in the code archive.",
+        "1. Run src/validation/import_coder_workbooks.py on the two returned coder workbooks. It copies each coder's answers unchanged into the SS_ and SP_ "
+        "columns by ROW_ID and decision code, pre-fills CON_ where the coders agree, and copies the extraction counts and entries into sheets 04a and 04b.",
+        "2. DISAGREE counts decisions on which the coders differ. Inter-coder agreement and kappa are computed from SS_ and SP_ before reconciliation.",
+        "3. The coders meet once and discuss only rows with DISAGREE > 0. Enter agreed answers in the CON_ columns (copy shared answers where they agreed). "
+        "Residual disagreements are adjudicated by Christian Senft, who is blinded to the machine labels; record them in ADJUDICATED.",
+        "4. Only then run import_coder_workbooks.py --unseal KEY_machine_labels_SEALED.xlsx on this workbook to copy the M_ columns by ROW_ID.",
+        "5. Helper columns H_ derive the reference standard used for scoring: H_LH (living-human outcome: LH_only or LH_mixed), H_COHORT "
+        "(HT_no_patient_outcome or AC_lab), H_C3 and H_F1 (supported: direct_match or transparent_derivation; unsupported: "
+        "same_number_different_result or no_support_found; cannot_assess is excluded).",
+        "6. Sheet 05_RESULTS updates automatically: design-weighted sensitivity, specificity and predictive values, inter-coder agreement and kappa, "
+        "and the design-weighted human-coded disclosure estimate. Rows answered U, rows with empty consensus or machine cells and the SEEN IN DESIGN row are excluded.",
+        "7. The extraction audit (sheets 04a and 04b) is scored by validation_score.py, which matches coder entries to machine expressions by value.",
+        "8. Log every coder query and ruling in 06_RULINGS before answering; send each ruling to both coders at the same time.",
+        "Intervals: run src/validation/validation_score.py on this workbook (stratified bootstrap).",
     ]:
         ws.append([ln])
         ws.cell(row=ws.max_row, column=1).alignment = Alignment(wrap_text=True)
     ws.cell(row=1, column=1).font = Font(bold=True, size=12)
 
+    rel_dec = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R11", "R12", "R9"]
     specs = {
-        "01_RELEASES": (rel_key, ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R11", "R12"],
-                        ["M_R1", "M_R2", "M_R3", "M_R4", "M_R5", "M_R6", "M_R7", "M_R8", "M_R11", "M_R12"], ["R9"]),
-        "02_CLAIMS": (cl_key, ["C1", "C2", "C3"], ["M_C2", "M_C3_typed", "M_C3_untyped"], []),
-        "03_FULLTEXT": (ft_key, ["F1"], ["M_F1_typed", "M_F1_untyped"], []),
+        "01_RELEASES": (rel_key, rel_dec, 10, ["M_R1", "M_LH", "M_COHORT", "M_R3", "M_R4", "M_R5", "M_R7", "M_R8", "M_R9", "M_R11", "M_R12"],
+                        [("H_LH", '=IF({c}="","",IF(OR({c}="LH_only",{c}="LH_mixed"),"Y",IF({c}="U","U","N")))', "CON_R2"),
+                         ("H_COHORT", '=IF({c}="","",IF(OR({c}="HT_no_patient_outcome",{c}="AC_lab"),"Y",IF({c}="U","U","N")))', "CON_R2")]),
+        "02_CLAIMS": (cl_key, ["C1", "C2", "C3", "C4"], 4, ["M_C2", "M_C3_typed", "M_C3_untyped"],
+                      [("H_C3", '=IF({c}="","",IF(OR({c}="direct_match",{c}="transparent_derivation"),"Y",IF({c}="cannot_assess","U","N")))', "CON_C3")]),
+        "03_FULLTEXT": (ft_key, ["F1", "F2"], 2, ["M_F1_typed", "M_F1_untyped"],
+                        [("H_F1", '=IF({c}="","",IF(OR({c}="direct_match",{c}="transparent_derivation"),"Y",IF({c}="cannot_assess","U","N")))', "CON_F1")]),
     }
-    nrows = {}
-    for title, (key, dec, mcols, extra) in specs.items():
+    nrows, cols_of = {}, {}
+    for title, (key, dec, n_cmp, mcols, helpers) in specs.items():
         w = wb.create_sheet(title)
-        flag = key["flag"] if "flag" in key else [""] * len(key)
-        head = ["ROW_ID", "FLAG", "STRATUM", "WEIGHT"] + [f"SS_{d}" for d in dec + extra] + [f"SP_{d}" for d in dec + extra] \
-            + ["DISAGREE"] + [f"CON_{d}" for d in dec + extra] + ["ADJUDICATED"] + mcols
+        head = (["ROW_ID", "FLAG", "STRATUM", "WEIGHT"] + [f"SS_{d}" for d in dec] + [f"SP_{d}" for d in dec]
+                + ["DISAGREE"] + [f"CON_{d}" for d in dec] + ["ADJUDICATED"] + [h[0] for h in helpers] + mcols)
         w.append(head)
-        nd = len(dec)
-        ss0 = 5
-        sp0 = ss0 + len(dec + extra)
+        L = {h: get_column_letter(j) for j, h in enumerate(head, 1)}
+        cols_of[title] = L
+        ss0, sp0 = 5, 5 + len(dec)
         for i, (_, r) in enumerate(key.iterrows(), start=2):
-            row = [r.ROW_ID, flag.iloc[i - 2] if hasattr(flag, "iloc") else "", r.stratum, r.weight]
-            row += [None] * (2 * len(dec + extra))
-            ss = f"{get_column_letter(ss0)}{i}:{get_column_letter(ss0 + nd - 1)}{i}"
-            sp = f"{get_column_letter(sp0)}{i}:{get_column_letter(sp0 + nd - 1)}{i}"
+            ss = f"{get_column_letter(ss0)}{i}:{get_column_letter(ss0 + n_cmp - 1)}{i}"
+            sp = f"{get_column_letter(sp0)}{i}:{get_column_letter(sp0 + n_cmp - 1)}{i}"
+            row = [r.ROW_ID, r.get("flag", ""), r.stratum, r.weight] + [None] * (2 * len(dec))
             row += [f'=IF(COUNTA({ss})+COUNTA({sp})=0,"",SUMPRODUCT(--({ss}<>{sp})))']
-            row += [None] * len(dec + extra) + [None] + [None] * len(mcols)
+            row += [None] * len(dec) + [None]
+            row += [f.format(c=f"{L[src]}{i}") for _, f, src in helpers]
+            row += [None] * len(mcols)
             w.append(row)
         for j, h in enumerate(head, 1):
             c = w.cell(row=1, column=j)
@@ -445,72 +601,94 @@ def build_reconciliation(out, rel_key, cl_key, ft_key):
         w.freeze_panes = "E2"
         nrows[title] = len(key) + 1
 
-    # results sheet: weighted confusion matrices with live formulas
-    R = wb.create_sheet("04_RESULTS")
-    hdr = ["Decision", "Machine column", "n scored", "SS–SP agreement %", "SS–SP kappa", "Weighted reference prevalence %",
+    # extraction sheets (long format, scored by script)
+    for title, cols in [("04a_EXTRACTION_COUNTS", ["ROW_ID", "STRATUM", "WEIGHT", "SS_E1", "SP_E1", "M_n_expressions"]),
+                        ("04b_EXTRACTION_ENTRIES", ["CODER", "ROW_ID", "VALUE_AS_WRITTEN", "CLAIM_TYPE", "WHAT_IT_DESCRIBES", "QUOTE_FROM_RELEASE"])]:
+        w = wb.create_sheet(title)
+        w.append(cols)
+        if title.startswith("04a"):
+            for _, r in ex_key.iterrows():
+                w.append([r.ROW_ID, r.stratum, r.weight, None, None, None])
+        for j in range(1, len(cols) + 1):
+            w.cell(row=1, column=j).font = Font(bold=True)
+            w.cell(row=1, column=j).fill = HEAD
+            w.column_dimensions[get_column_letter(j)].width = 16
+
+    R = wb.create_sheet("05_RESULTS")
+    hdr = ["Decision", "Reference", "Machine", "n scored", "SS–SP agreement %", "SS–SP kappa", "Weighted reference prevalence %",
            "TPw", "FPw", "FNw", "TNw", "Sensitivity", "Specificity", "PPV", "NPV", "Unweighted sensitivity (contrast only)"]
     R.append(hdr)
     for j, h in enumerate(hdr, 1):
         R.cell(row=1, column=j).font = Font(bold=True)
         R.cell(row=1, column=j).fill = HEAD
-        R.column_dimensions[get_column_letter(j)].width = 16
-    R.column_dimensions["A"].width = 46
+        R.column_dimensions[get_column_letter(j)].width = 15
+    R.column_dimensions["A"].width = 50
     rows = [
-        ("01_RELEASES", "R2", "M_R2", "R2 living-human outcome in abstract"),
-        ("01_RELEASES", "R3", "M_R3", "R3 animal / in vitro / ex vivo evidence"),
-        ("01_RELEASES", "R4", "M_R4", "R4 model named in headline"),
-        ("01_RELEASES", "R5", "M_R5", "R5 model named in first sentence"),
-        ("01_RELEASES", "R6", "M_R6", "R6 model named in first 60 words (primary)"),
-        ("01_RELEASES", "R7", "M_R7", "R7 model named anywhere"),
-        ("01_RELEASES", "R8", "M_R8", "R8 stage wording in first 60 words"),
-        ("01_RELEASES", "R11", "M_R11", "R11 further work stated"),
-        ("01_RELEASES", "R12", "M_R12", "R12 limitation stated"),
-        ("02_CLAIMS", "C3", "M_C3_typed", "C3 in abstract, type-matched rule (primary)"),
-        ("02_CLAIMS", "C3", "M_C3_untyped", "C3 in abstract, value-only rule"),
-        ("03_FULLTEXT", "F1", "M_F1_typed", "F1 in full text, type-matched rule (primary)"),
-        ("03_FULLTEXT", "F1", "M_F1_untyped", "F1 in full text, value-only rule"),
+        ("01_RELEASES", "H_COHORT", "M_COHORT", "R2", "Cohort membership (no living-human outcome; lab or tissue evidence)", "cat_cohort"),
+        ("01_RELEASES", "H_LH", "M_LH", "R2", "Living-human outcome in abstract", "cat_lh"),
+        ("01_RELEASES", "CON_R5", "M_R5", "R5", "Model named in first 60 words (primary)", "yn"),
+        ("01_RELEASES", "CON_R3", "M_R3", "R3", "Model named in headline", "yn"),
+        ("01_RELEASES", "CON_R4", "M_R4", "R4", "Model named in first sentence", "yn"),
+        ("01_RELEASES", "CON_R7", "M_R7", "R7", "Model named anywhere", "yn"),
+        ("01_RELEASES", "CON_R8", "M_R8", "R8", "Stage wording in first 60 words", "yn"),
+        ("01_RELEASES", "CON_R11", "M_R11", "R11", "Further work stated", "yn"),
+        ("01_RELEASES", "CON_R12", "M_R12", "R12", "Limitation stated", "yn"),
+        ("02_CLAIMS", "H_C3", "M_C3_typed", "C3", "Abstract support, type-matched rule (primary)", "sup"),
+        ("02_CLAIMS", "H_C3", "M_C3_untyped", "C3", "Abstract support, value-only rule", "sup"),
+        ("03_FULLTEXT", "H_F1", "M_F1_typed", "F1", "Full-text support, type-matched rule", "sup"),
+        ("03_FULLTEXT", "H_F1", "M_F1_untyped", "F1", "Full-text support, value-only rule", "sup"),
     ]
-    sheets = {t: wb[t] for t in specs}
-
-    def col_of(sheet, name):
-        for j, c in enumerate(sheets[sheet][1], 1):
-            if c.value == name:
-                return get_column_letter(j)
-        raise KeyError(name)
-
-    for k, (sh, d, m, label) in enumerate(rows, start=2):
+    for k, (sh, ref, m, d, label, kind) in enumerate(rows, start=2):
+        L = cols_of[sh]
         n = nrows[sh]
-        rng_ = lambda col: f"'{sh}'!${col}$2:${col}${n}"  # noqa: E731
-        con, mm, ss, sp, wt, fl = (rng_(col_of(sh, f"CON_{d}")), rng_(col_of(sh, m)), rng_(col_of(sh, f"SS_{d}")),
-                                   rng_(col_of(sh, f"SP_{d}")), rng_("D"), rng_("B"))
+        rg = lambda col: f"'{sh}'!${col}$2:${col}${n}"  # noqa: E731
+        con, mm, wt, fl = rg(L[ref]), rg(L[m]), rg(L["WEIGHT"]), rg(L["FLAG"])
+        ss, sp = rg(L[f"SS_{d}"]), rg(L[f"SP_{d}"])
         ok = f'({con}<>"U")*({con}<>"")*({mm}<>"")*({fl}<>"SEEN IN DESIGN")'
-        okc = f'({ss}<>"U")*({ss}<>"")*({sp}<>"U")*({sp}<>"")'
-        po = f"SUMPRODUCT({okc}*({ss}={sp}))/SUMPRODUCT({okc})"
-        pe = (f"(SUMPRODUCT({okc}*({ss}=\"Y\"))*SUMPRODUCT({okc}*({sp}=\"Y\"))+SUMPRODUCT({okc}*({ss}=\"N\"))*SUMPRODUCT({okc}*({sp}=\"N\")))"
-              f"/SUMPRODUCT({okc})^2")
-        R.append([label, m, f"=SUMPRODUCT({ok})",
-                  f'=IFERROR(100*{po},"")', f'=IFERROR(({po}-{pe})/(1-{pe}),"")',
-                  f'=IFERROR(100*(G{k}+I{k})/(G{k}+H{k}+I{k}+J{k}),"")',
-                  f'=SUMPRODUCT({ok}*({con}="Y")*({mm}="Y")*{wt})',
-                  f'=SUMPRODUCT({ok}*({con}="N")*({mm}="Y")*{wt})',
-                  f'=SUMPRODUCT({ok}*({con}="Y")*({mm}="N")*{wt})',
-                  f'=SUMPRODUCT({ok}*({con}="N")*({mm}="N")*{wt})',
-                  f'=IFERROR(G{k}/(G{k}+I{k}),"")', f'=IFERROR(J{k}/(J{k}+H{k}),"")',
-                  f'=IFERROR(G{k}/(G{k}+H{k}),"")', f'=IFERROR(J{k}/(J{k}+I{k}),"")',
+        if kind == "yn":
+            okc = f'({ss}<>"U")*({ss}<>"")*({sp}<>"U")*({sp}<>"")'
+            po = f"SUMPRODUCT({okc}*({ss}={sp}))/SUMPRODUCT({okc})"
+            pe = (f"(SUMPRODUCT({okc}*({ss}=\"Y\"))*SUMPRODUCT({okc}*({sp}=\"Y\"))+SUMPRODUCT({okc}*({ss}=\"N\"))*SUMPRODUCT({okc}*({sp}=\"N\")))"
+                  f"/SUMPRODUCT({okc})^2")
+            agree, kap = f'=IFERROR(100*{po},"")', f'=IFERROR(({po}-{pe})/(1-{pe}),"")'
+        else:
+            okc = f'({ss}<>"")*({sp}<>"")'
+            agree = f'=IFERROR(100*SUMPRODUCT({okc}*({ss}={sp}))/SUMPRODUCT({okc}),"")'
+            kap = "(see validation_score.py)"
+        R.append([label, ref, m, f"=SUMPRODUCT({ok})", agree, kap,
+                  f'=IFERROR(100*(H{k}+J{k})/(H{k}+I{k}+J{k}+K{k}),"")',
+                  f'=SUMPRODUCT({ok}*({con}="Y")*({mm}="Y")*{wt})', f'=SUMPRODUCT({ok}*({con}="N")*({mm}="Y")*{wt})',
+                  f'=SUMPRODUCT({ok}*({con}="Y")*({mm}="N")*{wt})', f'=SUMPRODUCT({ok}*({con}="N")*({mm}="N")*{wt})',
+                  f'=IFERROR(H{k}/(H{k}+J{k}),"")', f'=IFERROR(K{k}/(K{k}+I{k}),"")',
+                  f'=IFERROR(H{k}/(H{k}+I{k}),"")', f'=IFERROR(K{k}/(K{k}+J{k}),"")',
                   f'=IFERROR(SUMPRODUCT({ok}*({con}="Y")*({mm}="Y"))/SUMPRODUCT({ok}*({con}="Y")),"")'])
+    # human-coded, design-weighted disclosure estimate among human-confirmed eligible releases
+    L = cols_of["01_RELEASES"]
+    n = nrows["01_RELEASES"]
+    rg = lambda col: f"'01_RELEASES'!${col}$2:${col}${n}"  # noqa: E731
+    coh, r5, r6, r1, wt, fl = rg(L["H_COHORT"]), rg(L["CON_R5"]), rg(L["CON_R6"]), rg(L["CON_R1"]), rg(L["WEIGHT"]), rg(L["FLAG"])
+    base = f'({coh}="Y")*({r1}="Y")*({fl}<>"SEEN IN DESIGN")'
     R.append([])
-    R.append(["Weighted counts use WEIGHT = N_h / n_h. Rows answered U, rows with an empty consensus or machine cell, and rows flagged SEEN IN DESIGN are excluded. Intervals: run validation_score.py."])
-    for row in R.iter_rows(min_row=2, max_row=len(rows) + 1, min_col=4, max_col=15):
+    R.append(["Human-coded, design-weighted estimates among human-confirmed eligible releases (R1 = Y and H_COHORT = Y)"])
+    R.cell(row=R.max_row, column=1).font = Font(bold=True)
+    R.append(["Weighted number of eligible releases (population scale)", "", "", f"=SUMPRODUCT({base}*{wt})"])
+    R.append(["Model named in first 60 words, %", "", "", f'=IFERROR(100*SUMPRODUCT({base}*({r5}="Y")*{wt})/SUMPRODUCT({base}*({r5}<>"U")*({r5}<>"")*{wt}),"")'])
+    R.append(["Model named and linked to the finding in first 60 words, %", "", "",
+              f'=IFERROR(100*SUMPRODUCT({base}*({r6}="Y")*{wt})/SUMPRODUCT({base}*({r6}<>"U")*({r6}<>"")*{wt}),"")'])
+    R.append(["Automated estimate for comparison: 71 of 418 (17.0%)"])
+    R.append([])
+    R.append(["Weighted counts use WEIGHT = N_h / n_h. Intervals and disagreement types: run validation_score.py."])
+    for row in R.iter_rows(min_row=2, max_row=len(rows) + 1, min_col=5, max_col=16):
         for c in row:
             c.number_format = "0.000"
 
-    L = wb.create_sheet("05_RULINGS")
-    L.append(["No.", "Date", "Raised by", "Sheet", "Row ID", "Question as asked", "Ruling", "Applies to",
-              "Sent to both coders (date)", "Changes a definition?"])
+    L6 = wb.create_sheet("06_RULINGS")
+    L6.append(["No.", "Date", "Raised by", "Sheet", "Row ID", "Question as asked", "Ruling", "Applies to",
+               "Sent to both coders (date)", "Changes a definition?"])
     for j in range(1, 11):
-        L.cell(row=1, column=j).font = Font(bold=True)
-        L.cell(row=1, column=j).fill = HEAD
-        L.column_dimensions[get_column_letter(j)].width = 14 if j not in (6, 7) else 50
+        L6.cell(row=1, column=j).font = Font(bold=True)
+        L6.cell(row=1, column=j).fill = HEAD
+        L6.column_dimensions[get_column_letter(j)].width = 14 if j not in (6, 7) else 50
     wb.save(os.path.join(out, "Reconciliation_and_Scoring.xlsx"))
 
 

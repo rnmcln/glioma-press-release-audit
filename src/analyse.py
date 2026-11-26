@@ -50,6 +50,30 @@ def mcnemar_exact(a, b):
     return b01, b10, float(p)
 
 
+def wilson(k, n, z=1.959964):
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return c - h, c + h
+
+
+def newcombe_paired(x, y):
+    """Difference in paired proportions, y minus x, with Newcombe's method 10 interval."""
+    x, y = np.asarray(x, bool), np.asarray(y, bool)
+    n = len(x)
+    a = int((x & y).sum()); b = int((x & ~y).sum()); c = int((~x & y).sum()); d = int((~x & ~y).sum())
+    p1, p2 = (a + b) / n, (a + c) / n
+    l1, u1 = wilson(a + b, n)
+    l2, u2 = wilson(a + c, n)
+    den = np.sqrt((a + b) * (c + d) * (a + c) * (b + d))
+    phi = (a * d - b * c) / den if den > 0 else 0.0
+    diff = p2 - p1
+    lo = diff - np.sqrt(max((p2 - l2) ** 2 - 2 * phi * (p2 - l2) * (u1 - p1) + (u1 - p1) ** 2, 0))
+    hi = diff + np.sqrt(max((u2 - p2) ** 2 - 2 * phi * (u2 - p2) * (p1 - l1) + (p1 - l1) ** 2, 0))
+    return 100 * diff, 100 * lo, 100 * hi
+
+
 def med_iqr(x):
     x = pd.Series(x).dropna()
     return {"median": float(x.median()), "q1": float(x.quantile(0.25)), "q3": float(x.quantile(0.75)),
@@ -91,6 +115,9 @@ def main():
         "excluded_median_year": float(exc.year.median()),
         "inc_exc_year_p": float(stats.mannwhitneyu(inc.year, exc.year).pvalue),
         "included_median_words": float(inc.words.median()), "excluded_median_words": float(exc.words.median()),
+        "partial_year": flow["partial_year"], "partial_year_releases": flow["partial_year_releases"],
+        "excluded_no_doi": flow["glioma_related"] - flow["glioma_with_doi"],
+        "excluded_no_abstract": flow["glioma_with_doi"] - len(df),
     }
 
     # ------------------------------------------------------------------ scope
@@ -173,6 +200,21 @@ def main():
         x["by_kind"] = kinds
         C[rule] = x
     C["layer_counts"] = cdf.layer.value_counts().to_dict()
+    ab = cdf.in_abstract.astype(bool)
+    C["flow"] = {"extracted": len(cdf), "abstract_match": int(ab.sum()), "abstract_miss": int((~ab).sum()),
+                 "miss_fulltext_held": int((~ab & cdf.fulltext_held).sum()),
+                 "miss_fulltext_match": int((~ab & cdf.fulltext_held & cdf.in_fulltext.fillna(False).astype(bool)).sum()),
+                 "miss_no_fulltext": int((~ab & ~cdf.fulltext_held).sum())}
+    # common denominator: every claim whose article full text is held, both rules
+    fh = cdf[cdf.fulltext_held].copy()
+    cd = {"n": len(fh), "articles": int(fh.doi.nunique())}
+    for rule, col, ncol in [("typed", "in_fulltext", "null_fulltext"), ("untyped", "in_fulltext_untyped", "null_fulltext_untyped")]:
+        obs = fh[col].astype(bool)
+        cd[rule] = {"fulltext": jeffreys(obs.sum(), len(fh)), "null_pct": 100 * fh[ncol].mean(),
+                    "corrected_pct": 100 * chance_corrected(obs.mean(), fh[ncol].mean()),
+                    "corrected_boot": cluster_boot(fh.assign(_o=obs.values),
+                                                   lambda d, n=ncol: 100 * chance_corrected(d._o.mean(), d[n].mean()), "path")}
+    C["common_denominator_fulltext"] = cd
     coh_c = cdf[cdf.no_lh]
     C["cohort_claims"] = len(coh_c)
     C["cohort_abstract"] = jeffreys(coh_c.in_abstract.sum(), len(coh_c))
@@ -214,18 +256,29 @@ def main():
     R["readability"] = Rd
 
     # ------------------------------------------------------------------ matched source
+    m["verified"] = (m.ek_body_method == "aligned") | (m.title_sim >= 0.9)
+    multi = (m.doi_releases_sd > 1) | (m.doi_releases_ek > 1)
     M = {"ek_metadata_matches": flow["ek_metadata_matches"], "ek_usable": flow["ek_usable"],
          "pairs": len(m), "pairs_unique_articles": int(m.doi.nunique()),
          "pairs_title_ge_09": int((m.title_sim >= 0.9).sum()),
-         "pairs_title_ge_09_pct": 100 * (m.title_sim >= 0.9).mean()}
+         "pairs_title_ge_09_pct": 100 * (m.title_sim >= 0.9).mean(),
+         "body_aligned": int((m.ek_body_method == "aligned").sum()),
+         "body_structural": int((m.ek_body_method == "structural").sum()),
+         "verified_pairs": int(m.verified.sum()), "unverified_pairs": int((~m.verified).sum()),
+         "institution_field_both": int(m.institution_agree.notna().sum()),
+         "institution_token_agree": int((m.institution_agree == True).sum()),  # noqa: E712
+         "multi_release_doi_pairs": int(multi.sum()),
+         "multi_release_doi_verified": int((multi & m.verified).sum())}
     outs = ["spec_headline", "spec_sent1", "spec_w60", "spec_w100", "spec_any", "remaining_steps", "caveat"]
-    for label, L in [("cohort", m[m.no_lh]), ("cohort_title_ge_09", m[m.no_lh & (m.title_sim >= 0.9)])]:
+    for label, L in [("cohort", m[m.no_lh & m.verified]), ("cohort_aligned", m[m.no_lh & (m.ek_body_method == "aligned")]),
+                     ("cohort_all_pairs", m[m.no_lh])]:
         tab = {"n": len(L)}
         for w in outs:
             sd, ek = L[f"sd_{w}"].astype(bool), L[f"ek_{w}"].astype(bool)
             b01, b10, p = mcnemar_exact(sd, ek)
+            d, lo, hi = newcombe_paired(sd, ek)
             tab[w] = {"sd_pct": 100 * sd.mean(), "ek_pct": 100 * ek.mean(), "agree_pct": 100 * (sd == ek).mean(),
-                      "ek_only": b01, "sd_only": b10, "p": p}
+                      "ek_only": b01, "sd_only": b10, "p": p, "diff_pp": d, "diff_lo": lo, "diff_hi": hi}
         tab["sd_words"] = med_iqr(L.sd_words)
         tab["ek_words"] = med_iqr(L.ek_words)
         tab["paired_diff_words"] = med_iqr(L.ek_words - L.sd_words)
@@ -235,7 +288,7 @@ def main():
         M[label] = tab
     # matched versus unmatched, within the cohort
     coh2 = coh.copy()
-    coh2["matched"] = coh2.path.isin(set(m.path))
+    coh2["matched"] = coh2.path.isin(set(m[m.verified].path))
     mt, um = coh2[coh2.matched], coh2[~coh2.matched]
     M["matched_vs_unmatched"] = {
         "matched_n": len(mt), "unmatched_n": len(um),
@@ -250,12 +303,24 @@ def main():
     # ------------------------------------------------------------------ validation design
     V = {}
     for lab, fn in [("releases", "validation_sample_release.csv"), ("claims", "validation_sample_claim.csv"),
-                    ("fulltext", "validation_sample_fulltext.csv")]:
+                    ("fulltext", "validation_sample_fulltext.csv"), ("extraction", "validation_sample_extraction.csv")]:
         fp = os.path.join(a.validation, fn)
         if os.path.exists(fp):
             fr = pd.read_csv(fp)
             V[lab] = {st: {"N": int(gg.N_h.iloc[0]), "n": len(gg), "weight": float(gg.weight.iloc[0])}
                       for st, gg in fr.groupby("stratum")}
+            if lab == "releases":
+                coh_map = dict(zip(df.path, df.no_lh))
+                fr["cohort"] = fr.path.map(coh_map)
+                pop = df.assign(stratum=np.where(df.spec_w60, "A_pred_positive", "B_pred_negative"))
+                V["releases_by_cohort"] = {
+                    f"{st}|{'cohort' if c else 'non_cohort'}": {"N": int(((pop.stratum == st) & (pop.no_lh == c)).sum()),
+                                                               "n": int(((fr.stratum == st) & (fr.cohort == c)).sum())}
+                    for st in ["A_pred_positive", "B_pred_negative"] for c in [True, False]}
+    for lab, fn in [("calibration_releases", "calibration_releases.csv"), ("calibration_claims", "calibration_claims.csv")]:
+        fp = os.path.join(a.validation, fn)
+        if os.path.exists(fp):
+            V[lab] = {"n": int(len(pd.read_csv(fp)))}
     R["validation_design"] = V
 
     os.makedirs(a.out, exist_ok=True)
@@ -279,13 +344,15 @@ def write_tables(R, path):
                  ("With a source abstract of >=60 words (analysed)", c["analysed_pairs"]),
                  ("Unique source articles", c["unique_articles"]),
                  ("Articles generating more than one release", c["articles_multiple_releases"]),
-                 ("Releases with >=1 quantitative claim", R["claims"]["n_releases"]),
+                 ("Releases with >=1 unique numerical expression", R["claims"]["n_releases"]),
                  ("Articles with a free full-text rendition", R["access"]["free_rendition"]["k"]),
                  ("Articles with full text obtained and parsed", R["access"]["fulltext_held"]),
                  ("EurekAlert! records matched by DOI", R["matched"]["ek_metadata_matches"]),
                  ("EurekAlert! records with usable text", R["matched"]["ek_usable"]),
                  ("One-to-one ScienceDaily-EurekAlert! release pairs", R["matched"]["pairs"])]:
         P(f"  {l:58s} {v:>6}")
+    P(f"  Excluded glioma releases: {c['excluded_no_doi']} without a DOI, {c['excluded_no_abstract']} without a source abstract of >=60 words")
+    P(f"  {c['partial_year']} is a partial year (harvest {R['corpus'].get('harvest_date', '6 August 2026')}): {c['partial_year_releases']} releases")
     P(f"  Included vs excluded glioma releases: median year {c['included_median_year']:.0f} vs "
       f"{c['excluded_median_year']:.0f} (Mann-Whitney p={c['inc_exc_year_p']:.3f}); median words "
       f"{c['included_median_words']:.0f} vs {c['excluded_median_words']:.0f}")
@@ -315,7 +382,7 @@ def write_tables(R, path):
     P(f"  Remaining translational steps stated: {ci(D['remaining_steps'])}; any limitation stated: {ci(D['caveat'])}")
     P("")
     C = R["claims"]
-    P(f"Table S4. Traceability of {C['n_claims']} quantitative claims, by matching rule")
+    P(f"Table S4. Traceability of {C['n_claims']} unique numerical expressions, by matching rule")
     for rule, lab in [("typed", "Type-matched rule (primary)"), ("untyped", "Untyped rule (comparison)")]:
         x = C[rule]
         P(f"  {lab}")
@@ -332,7 +399,17 @@ def write_tables(R, path):
           f"({x['cond_corrected_boot'][0]:.1f}-{x['cond_corrected_boot'][1]:.1f})")
     P(f"  Median distinct numbers per source: abstract {C['distinct_numbers_per_abstract_median']:.0f}, "
       f"full text {C['distinct_numbers_per_fulltext_median']:.0f}")
-    P("  By claim type, type-matched rule")
+    fl = C["flow"]
+    P(f"  Flow, type-matched rule: {fl['extracted']} expressions; {fl['abstract_match']} matched in the abstract; "
+      f"{fl['abstract_miss']} not matched; of these {fl['miss_fulltext_held']} had full text held "
+      f"({fl['miss_fulltext_match']} matched there) and {fl['miss_no_fulltext']} had no full text assessed")
+    cd = C["common_denominator_fulltext"]
+    P(f"  Common denominator: all {cd['n']} expressions whose article full text is held ({cd['articles']} articles)")
+    for rule in ("typed", "untyped"):
+        x = cd[rule]
+        P(f"    {rule:8s} matched in full text {ci(x['fulltext'])}; chance {x['null_pct']:.1f}; chance-corrected "
+          f"{x['corrected_pct']:.1f} ({x['corrected_boot'][0]:.1f} to {x['corrected_boot'][1]:.1f})")
+    P("  By expression type, type-matched rule")
     P(f"    {'type':16s} {'n':>5s} {'abstract %':>11s} {'chance %':>9s} {'cond n':>7s} {'full text %':>12s} {'chance %':>9s}")
     for k, v in sorted(C["typed"]["by_kind"].items(), key=lambda kv: -kv[1]["n"]):
         ft = "" if v["cond_fulltext_pct"] is None else f"{v['cond_fulltext_pct']:.1f}"
@@ -370,20 +447,27 @@ def write_tables(R, path):
       f"releases at grade <=8: {Rd['release_le8_n']}")
     P("")
     M = R["matched"]
-    for lab, title in [("cohort", "Table S7. Matched-source comparison, one-to-one pairs in the cohort"),
-                       ("cohort_title_ge_09", "Table S8. Matched-source comparison restricted to pairs with headline similarity >=0.9")]:
+    P(f"Matched-source pairing: {M['pairs']} one-to-one pairs; EurekAlert! body aligned to the ScienceDaily opening in "
+      f"{M['body_aligned']}, structurally cleaned in {M['body_structural']}; verified same-release pairs (aligned or headline "
+      f"similarity >=0.9) {M['verified_pairs']}, unverified {M['unverified_pairs']}; issuing institution named in both "
+      f"records {M['institution_field_both']}, sharing a name token {M['institution_token_agree']}; pairs from DOIs with "
+      f">1 release {M['multi_release_doi_pairs']} (verified {M['multi_release_doi_verified']})")
+    P("")
+    for lab, title in [("cohort", "Table S7. Matched-source comparison, verified same-release pairs in the cohort"),
+                       ("cohort_aligned", "Table S8. Matched-source comparison, pairs with the EurekAlert! body aligned to the ScienceDaily opening"),
+                       ("cohort_all_pairs", "Table S8b. Matched-source comparison, all one-to-one pairs in the cohort")]:
         T = M[lab]
         P(f"{title} (n={T['n']})")
         for w in ["spec_headline", "spec_sent1", "spec_w60", "spec_w100", "spec_any", "remaining_steps", "caveat"]:
             r = T[w]
-            P(f"  {w:16s} SD {r['sd_pct']:5.1f}  EK {r['ek_pct']:5.1f}  agree {r['agree_pct']:5.1f}  "
-              f"EK only {r['ek_only']:3d}  SD only {r['sd_only']:3d}  p={r['p']:.3f}")
+            P(f"  {w:16s} SD {r['sd_pct']:5.1f}  EK {r['ek_pct']:5.1f}  EK-SD {r['diff_pp']:+5.1f} ({r['diff_lo']:+.1f} to {r['diff_hi']:+.1f})  "
+              f"agree {r['agree_pct']:5.1f}  EK only {r['ek_only']:3d}  SD only {r['sd_only']:3d}  p={r['p']:.3f}")
         P(f"  words SD {T['sd_words']['median']:.0f} vs EK {T['ek_words']['median']:.0f}; paired difference "
           f"{T['paired_diff_words']['median']:+.0f}, Wilcoxon p={T['words_wilcoxon_p']:.1e}; FK SD "
           f"{T['sd_fk']['median']:.1f} vs EK {T['ek_fk']['median']:.1f}")
         P("")
     mu = M["matched_vs_unmatched"]
-    P("Table S9. Matched versus unmatched cohort releases")
+    P("Table S9. Cohort releases in verified matched pairs versus all other cohort releases")
     P(f"  matched n={mu['matched_n']}: median year {mu['matched_median_year']:.0f}, words {mu['matched_words']:.0f}, "
       f"model in first 60 words {mu['matched_w60_pct']:.1f}%")
     P(f"  unmatched n={mu['unmatched_n']}: median year {mu['unmatched_median_year']:.0f}, words {mu['unmatched_words']:.0f}, "
@@ -395,8 +479,17 @@ def write_tables(R, path):
     if V:
         P("Table S10. Validation sampling design")
         for lab, st in V.items():
+            if lab == "releases_by_cohort" or lab.startswith("calibration"):
+                continue
             for k, v in st.items():
                 P(f"  {lab:9s} {k:26s} N={v['N']:4d} n={v['n']:4d} weight={v['weight']:.3f}")
+        if "releases_by_cohort" in V:
+            P("  Release sample by automated cohort membership (population N, sampled n):")
+            for k, v in V["releases_by_cohort"].items():
+                P(f"    {k:34s} N={v['N']:4d} n={v['n']:4d}")
+        cal = [f"{k.replace('calibration_', '')} n={v['n']}" for k, v in V.items() if k.startswith("calibration")]
+        if cal:
+            P("  Calibration sets, drawn from outside all validation samples and not used for estimation: " + "; ".join(cal))
     open(path, "w").write("\n".join(o) + "\n")
 
 

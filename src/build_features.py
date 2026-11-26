@@ -117,6 +117,56 @@ def claim_features(recs, oa_texts, df):
     return cdf
 
 
+EK_LABEL = re.compile(r"\b(Peer-Reviewed Publication|Reports and Proceedings|Business Announcement|"
+                      r"Meeting Announcement|Book Announcement|Grant and Award Announcement|"
+                      r"Commentary/Opinion|Feature Story|Public Release)\b")
+INST_STOP = {"university", "of", "the", "and", "medical", "center", "centre", "school", "medicine", "hospital",
+             "institute", "health", "college", "research", "cancer", "for", "at", "de", "original", "written", "by"}
+
+
+def _norm(s):
+    return re.sub(r"[^a-z0-9 ]", "", re.sub(r"\s+", " ", (s or "").lower()))
+
+
+def ek_clean_body(e, sd_text):
+    """Release body of a EurekAlert! page, comparable with the ScienceDaily body.
+
+    The stored page text begins with site navigation, the release date, the headline, an
+    optional subtitle, a publication-type label, the institution and, for some pages, an image
+    caption. The body is taken to start where the ScienceDaily body's first 8 words occur
+    (method 'aligned'); otherwise everything up to the label, institution and image credit is
+    removed (method 'structural').
+    """
+    t = re.sub(r"^.*?News Release \d{1,2}-[A-Za-z]{3}-\d{4}\s*", "", e["ek_body"], count=1)
+    words = t.split()
+    probe = _norm(" ".join(sd_text.split()[:8]))
+    # locate the probe on word boundaries of the EurekAlert! text
+    for i in range(min(len(words), 400)):
+        if _norm(" ".join(words[i:i + 12])).startswith(probe):
+            return " ".join(words[i:]), "aligned"
+    title = e.get("ek_title") or ""
+    if title and t.startswith(title):
+        t = t[len(title):].strip()
+    lab = EK_LABEL.search(t[:800])
+    if lab:
+        t = t[lab.end():].strip()
+    inst = e.get("institution") or ""
+    if inst and t.startswith(inst):
+        t = t[len(inst):].strip()
+    if re.match(r"^(image|video|audio):", t):
+        k = t.find("Credit:")
+        t = t[k + len("Credit:"):].strip() if k >= 0 else t
+    return t, "structural"
+
+
+def institution_agreement(sd_inst, ek_inst):
+    a = {w for w in _norm(re.sub(r"\s\.\s*Original written by.*$", "", sd_inst or "")).split() if w not in INST_STOP}
+    b = {w for w in _norm(ek_inst).split() if w not in INST_STOP}
+    if not a or not b:
+        return None
+    return bool(a & b)
+
+
 def matched_pairs(recs, ek, df):
     """One-to-one pairing of ScienceDaily and EurekAlert! releases about the same article.
 
@@ -148,13 +198,17 @@ def matched_pairs(recs, ek, df):
             continue
         used_s.add(sp)
         used_e.add(eu)
+        ek_body, method = ek_clean_body(e, s["release_text"])
         ds = tm.disclosure(s.get("title", ""), s["release_text"])
-        de = tm.disclosure(e.get("ek_title") or "", e["ek_body"])
+        de = tm.disclosure(e.get("ek_title") or "", ek_body)
         rows.append(dict(
             path=sp, doi=s["doi"].lower(), euid=eu, no_lh=no_lh[sp],
-            title_sim=round(ts, 3), body_sim=round(bs, 3),
-            sd_words=len(s["release_text"].split()), ek_words=e["ek_words"],
-            sd_fk=tm.flesch_kincaid(s["release_text"]), ek_fk=tm.flesch_kincaid(e["ek_body"]),
+            title_sim=round(ts, 3), body_sim=round(bs, 3), ek_body_method=method,
+            institution_agree=institution_agreement(s.get("institution"), e.get("institution")),
+            doi_releases_sd=len(sd_by_doi[s["doi"].lower()]),
+            doi_releases_ek=sum(1 for x in ek if norm_doi(x.get("doi")) == s["doi"].lower() and x["ek_words"] >= 100),
+            sd_words=len(s["release_text"].split()), ek_words=len(ek_body.split()),
+            sd_fk=tm.flesch_kincaid(s["release_text"]), ek_fk=tm.flesch_kincaid(ek_body),
             **{f"sd_{k}": v for k, v in ds.items() if isinstance(v, bool)},
             **{f"ek_{k}": v for k, v in de.items() if isinstance(v, bool)},
             sd_first=ds["spec_first_word"], ek_first=de["spec_first_word"]))
@@ -191,6 +245,8 @@ def main():
                             for r in glioma if r["path"] not in analysed],
         "included_glioma": [{"year": r["year"], "words": len(r["release_text"].split())}
                             for r in glioma if r["path"] in analysed],
+        "partial_year": int(df.year.max()), "partial_year_releases": int((df.year == df.year.max()).sum()),
+        "harvest_date": "2026-08-06",
         "ek_metadata_matches": len(ek),
         "ek_usable": sum(1 for e in ek if e["ek_words"] >= 100),
     }
