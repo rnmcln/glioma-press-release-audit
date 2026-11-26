@@ -33,7 +33,7 @@ Analysis code and derived data for an automated content analysis of glioma resea
 
 Value-only number matching (any number in the source, its percentage transform, or a rounding of it) matched more than 90% of claims to unrelated articles' full texts, so it cannot distinguish an article's own text from noise. The type-matched rule is the primary measure for this reason.
 
-**Validation.** The classifiers are rule-based and frozen. A stratified random sample with known inclusion probabilities (215 releases, 120 claims) has been drawn for independent human coding, and performance will be estimated on design-weighted counts (`src/validation/`).
+**Validation.** The classifiers are rule-based and frozen. Stratified random samples with known inclusion probabilities (215 releases, 120 claims for the abstract layer, 80 claims for the full-text layer) are being coded independently by two coders. Performance will be estimated on design-weighted counts. `src/validation/` contains the sampling design (`validation_design.py`), the workbook builder (`build_workbooks.py`) and the scorer (`validation_score.py`).
 
 ## Repository layout
 

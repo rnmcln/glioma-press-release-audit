@@ -13,6 +13,9 @@ drawn (column in_abstract_untyped).
   Q  predicted not in abstract   N_Q = 700  n_Q = 60  w = 11.667
 Because inclusion probabilities are known, the sample also supports design-weighted
 estimation for the type-matched rule.
+Full-text level (abstract-absent claims with full text held, N = 507, less the claims
+inspected while the type-matched rule was developed, listed in seen_in_development.json):
+strata by the type-matched full-text prediction, 40 rows each (drawn 26 November 2026).
 
 Sensitivity is TP/(TP+FN) and specificity TN/(TN+FP) on weighted counts; intervals use a
 bootstrap that resamples within strata.
@@ -57,6 +60,34 @@ def draw():
     return rel, cl
 
 
+def draw_fulltext(n_per_stratum=40):
+    """Full-text sample, drawn after the type-matched rule was fixed (26 November 2026).
+
+    Population: claims absent from the abstract under the type-matched rule whose article
+    full text is held (N = 507). Strata by the type-matched full-text prediction.
+    """
+    cdf = pd.read_csv(f"{DERIVED}/claims.csv")
+    pop = cdf[(~cdf.in_abstract) & cdf.fulltext_held].copy()
+    pop["in_fulltext"] = pop.in_fulltext.astype(bool)
+    # claims inspected while the type-matched rule was developed are outside the frame
+    import json, os
+    seen_path = os.path.join(OUT if os.path.exists(os.path.join(OUT, "seen_in_development.json"))
+                             else "data/validation", "seen_in_development.json")
+    seen = set(json.load(open(seen_path))["fulltext_development_audit_claims"])
+    key = pop.path + "|" + pop.kind + "|" + pop.value.astype(str)
+    pop = pop[~key.isin(seen)]
+    F = pop[pop.in_fulltext]
+    G = pop[~pop.in_fulltext]
+    sF = F.sample(n_per_stratum, random_state=SEED + 3).copy()
+    sG = G.sample(n_per_stratum, random_state=SEED + 4).copy()
+    sF["stratum"], sG["stratum"] = "F_pred_in_fulltext", "G_pred_not_in_fulltext"
+    sF["N_h"], sG["N_h"] = len(F), len(G)
+    sF["n_h"], sG["n_h"] = n_per_stratum, n_per_stratum
+    ft = pd.concat([sF, sG])
+    ft["weight"] = ft.N_h / ft.n_h
+    return ft
+
+
 def weighted_confusion(truth, pred, w):
     """truth and pred are boolean arrays, w the design weights."""
     tp = w[(truth) & (pred)].sum(); fp = w[(~truth) & (pred)].sum()
@@ -87,6 +118,11 @@ def bootstrap_ci(d, truth_col, pred_col, B=2000, seed=1):
 
 if __name__ == "__main__":
     rel, cl = draw()
+    ft = draw_fulltext()
+    ft.to_csv(f"{OUT}/validation_sample_fulltext.csv", index=False)
+    print(f"full-text sample n={len(ft)}: " +
+          ", ".join(f"{s} n={len(g)} N={g.N_h.iloc[0]} w={g.weight.iloc[0]:.3f}"
+                    for s, g in ft.groupby("stratum")))
     rel.to_csv(f"{OUT}/validation_sample_release_drawn.csv", index=False)
     cl.to_csv(f"{OUT}/validation_sample_claim_drawn.csv", index=False)
     print(f"release sample n={len(rel)}: " +

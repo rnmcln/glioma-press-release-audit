@@ -1,0 +1,33 @@
+{
+ "fulltext_development_audit_claims": [
+  "/releases/2016/02/160203111153.htm|count|249.0",
+  "/releases/2020/05/200501184255.htm|survival|18.0",
+  "/releases/2018/01/180110112910.htm|other_duration|30.0",
+  "/releases/2016/12/161215141819.htm|other_duration|30.0",
+  "/releases/2023/03/230323135437.htm|other_duration|18.0",
+  "/releases/2020/07/200716101537.htm|count|42.0",
+  "/releases/2021/04/210419135700.htm|other_duration|18.0",
+  "/releases/2017/11/171127135824.htm|percent|30.0",
+  "/releases/2024/02/240215113623.htm|survival|18.0",
+  "/releases/2024/12/241209122554.htm|other_duration|18.0",
+  "/releases/2024/03/240313135517.htm|other_duration|18.0",
+  "/releases/2020/07/200729210506.htm|other_duration|18.0",
+  "/releases/2019/05/190501131429.htm|percent|9.16",
+  "/releases/2022/11/221101100733.htm|count|4.0",
+  "/releases/2017/07/170711112449.htm|other_duration|60.0",
+  "/releases/2024/07/240708222442.htm|survival|18.0",
+  "/releases/2018/01/180110112910.htm|survival|18.0",
+  "/releases/2019/09/190910154701.htm|other_duration|15.0",
+  "/releases/2017/01/170124140913.htm|percent|5.0",
+  "/releases/2014/04/140408122141.htm|survival|60.0",
+  "/releases/2014/08/140812163419.htm|percent|30.0",
+  "/releases/2013/08/130818144431.htm|other_duration|112.0",
+  "/releases/2018/11/181112082407.htm|count|1600.0",
+  "/releases/2017/03/170327114356.htm|percent|6.0",
+  "/releases/2016/06/160609134259.htm|other_duration|22.0",
+  "/releases/2011/11/111106151017.htm|other_duration|69.4",
+  "/releases/2019/05/190501131429.htm|percent|23.58",
+  "/releases/2023/11/231121175333.htm|count|37.0",
+  "/releases/2017/01/170110121046.htm|percent|20.0"
+ ]
+}

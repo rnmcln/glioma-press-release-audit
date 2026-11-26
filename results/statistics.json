@@ -773,6 +773,18 @@
     "n": 60,
     "weight": 11.666666666666666
    }
+  },
+  "fulltext": {
+   "F_pred_in_fulltext": {
+    "N": 253,
+    "n": 40,
+    "weight": 6.325
+   },
+   "G_pred_not_in_fulltext": {
+    "N": 227,
+    "n": 40,
+    "weight": 5.675
+   }
   }
  }
 }

@@ -249,7 +249,8 @@ def main():
 
     # ------------------------------------------------------------------ validation design
     V = {}
-    for lab, fn in [("releases", "validation_sample_release.csv"), ("claims", "validation_sample_claim.csv")]:
+    for lab, fn in [("releases", "validation_sample_release.csv"), ("claims", "validation_sample_claim.csv"),
+                    ("fulltext", "validation_sample_fulltext.csv")]:
         fp = os.path.join(a.validation, fn)
         if os.path.exists(fp):
             fr = pd.read_csv(fp)
