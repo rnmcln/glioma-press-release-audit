@@ -208,6 +208,8 @@
    "treatment": 1
   },
   "articles_fulltext_held": 309,
+  "distinct_numbers_per_fulltext_median": 191.0,
+  "distinct_numbers_per_abstract_median": 3.0,
   "typed": {
    "abstract": {
     "k": 181,

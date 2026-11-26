@@ -135,7 +135,9 @@ def main():
     # ------------------------------------------------------------------ claims
     C = {"n_claims": len(cdf), "n_releases": int(cdf.path.nunique()), "n_articles": int(cdf.doi.nunique()),
          "by_kind": cdf.kind.value_counts().to_dict(),
-         "articles_fulltext_held": flow["articles_fulltext_held"]}
+         "articles_fulltext_held": flow["articles_fulltext_held"],
+         "distinct_numbers_per_fulltext_median": flow["distinct_numbers_per_fulltext_median"],
+         "distinct_numbers_per_abstract_median": flow["distinct_numbers_per_abstract_median"]}
 
     def prop(col):
         return lambda d: 100 * d[col].astype(bool).mean()
@@ -327,6 +329,8 @@ def write_tables(R, path):
         P(f"    cross-article chance rate          {x['cond_null_pct']:.1f}")
         P(f"    chance-corrected                   {x['cond_corrected_pct']:.1f} "
           f"({x['cond_corrected_boot'][0]:.1f}-{x['cond_corrected_boot'][1]:.1f})")
+    P(f"  Median distinct numbers per source: abstract {C['distinct_numbers_per_abstract_median']:.0f}, "
+      f"full text {C['distinct_numbers_per_fulltext_median']:.0f}")
     P("  By claim type, type-matched rule")
     P(f"    {'type':16s} {'n':>5s} {'abstract %':>11s} {'chance %':>9s} {'cond n':>7s} {'full text %':>12s} {'chance %':>9s}")
     for k, v in sorted(C["typed"]["by_kind"].items(), key=lambda kv: -kv[1]["n"]):

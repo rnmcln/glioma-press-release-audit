@@ -215,6 +215,13 @@ def main():
                                      "free_rendition_exists": sum(1 for x in r3 if x.get("reader_accessible")),
                                      "failures": fail}
     flow["articles_fulltext_held"] = int(df.drop_duplicates("doi").fulltext_held.sum())
+    ft_texts = {r["doi"].lower(): r["fulltext"] for r in recs if r["fulltext"]}
+    for d, t in oa_texts.items():
+        ft_texts.setdefault(d, t)
+    flow["distinct_numbers_per_fulltext_median"] = float(np.median(
+        [len(tm.source_index(t)["all"]) for t in ft_texts.values()]))
+    flow["distinct_numbers_per_abstract_median"] = float(np.median(
+        [len(tm.source_index(r["abstract"])["all"]) for r in {r["doi"].lower(): r for r in recs}.values()]))
     os.makedirs(a.derived, exist_ok=True)
     df.to_csv(os.path.join(a.derived, "releases_features.csv"), index=False)
     cdf.to_csv(os.path.join(a.derived, "claims.csv"), index=False)
