@@ -1,11 +1,12 @@
 # Coding manual: validation of the automated classifiers
 
 **Study:** How glioma research press releases describe the evidence: experimental model disclosure, numerical traceability, and readability
-**Version:** 4.0, 26 November 2026 (draft until the calibration meeting; frozen afterwards)
-**Coders:** Sarah Schmidt (SS) and Sunisha Pamnani (SP), Department of Neurosurgery, Jena University Hospital
-**Study lead and adjudicator:** Aaron Lawson McLean (answers queries, resolves disagreements that remain after reconciliation, holds the sealed key, runs scoring; does not code; opens the sealed key only after adjudication)
+**Version:** {{VERSION}}
+**Main coder:** Sunisha Pamnani (SP), Department of Neurosurgery, Jena University Hospital
+**Second coder:** Nurettin Nusret Curabaz (NNC)
+**Study lead and adjudicator:** Aaron Lawson McLean (answers queries, chairs the meetings, decides disagreements that remain after reconciliation, holds the sealed automated labels; does not code)
 
-Read this manual in full before opening your workbook. It takes about 30 minutes.
+This manual is reproduced in full in sheet `01_MANUAL` of each workbook, so the workbook is all you need. Read it in full before you start; it takes about 30 minutes.
 
 ## 1. Purpose
 
@@ -14,45 +15,79 @@ The study measured properties of 608 glioma research press releases with rule-ba
 1. **Cohort membership.** Does the source abstract report an outcome measured in living people? Releases without one form the analysis cohort.
 2. **Early disclosure.** Does the release name the experimental system (mice, cultured cells, and so on) within the first 60 words of its body?
 
-Your coding is the reference standard for these and the other decisions. Each of you codes the same rows independently. You then reconcile disagreements, the adjudicator resolves any that remain, and only after that are the classifier's answers revealed. The paper will report the human-coded estimates next to the automated ones, with sensitivity, specificity, predictive values and your agreement before reconciliation.
+Your coding is the reference standard for these and the other decisions. You both code the same rows independently. You then reconcile disagreements, the adjudicator decides any that remain, and only after that are the automated answers revealed. The paper will report the human-coded estimates next to the automated ones, with sensitivity, specificity, predictive values and your agreement before reconciliation.
 
 ## 2. Roles
 
 | Role | Person | Task |
 |---|---|---|
-| Coder SS | Sarah Schmidt | Codes `Coder_SS_Sarah_Schmidt.xlsx` alone, including all 40 extraction-audit releases |
-| Coder SP | Sunisha Pamnani | Codes `Coder_SP_Sunisha_Pamnani.xlsx` alone, including the first 20 extraction-audit releases |
-| Study lead and adjudicator | Aaron Lawson McLean | Answers and logs queries, chairs the calibration and reconciliation meetings, decides disagreements left after reconciliation from the source text only, holds the sealed key and opens it only after adjudication, runs scoring |
+| Main coder (SP) | Sunisha Pamnani | Codes all rows in both workbooks, including all 40 extraction-audit releases |
+| Second coder (NNC) | Nurettin Nusret Curabaz | Codes all rows in both workbooks, including the first 20 extraction-audit releases |
+| Study lead and adjudicator | Aaron Lawson McLean | Sends the workbooks, answers and logs queries, chairs the calibration and reconciliation meetings, decides disagreements left after reconciliation from the source text only, holds the sealed automated labels and opens them only after adjudication, runs the scoring |
 
-## 3. Rules
+## 3. Sequence
 
-1. **Code alone.** Do not discuss any held-out row with the other coder until both workbooks are complete. Disagreements are expected; they are measured, not avoided.
-2. **Use only the text supplied.** For sheets 02, 03 and 05 that is the text in the workbook. For sheet 04 it is the workbook and the full-text file named in `FULLTEXT_FILE`. Do not look up the articles or anything else.
+| Step | What happens | Who | File |
+|---|---|---|---|
+| 1 | Read this manual | SP, NNC | `1_Calibration_...xlsx`, sheet `01_MANUAL` |
+| 2 | Code the calibration rows alone (about 2 hours) | SP, NNC | `1_Calibration_...xlsx` |
+| 3 | Return the calibration workbook | SP, NNC | email to the study lead |
+| 4 | Calibration meeting (about 60 to 90 minutes): discuss calibration rows only; agree rulings | SP, NNC, study lead | |
+| 5 | Study lead enters the rulings in the main workbooks and sends them; the manual is then frozen | study lead | `2_Main_Coding_...xlsx`, sheet `04_CALIBRATION_RULINGS` |
+| 6 | Main coding alone (about 40 hours), in the order given in section 5 | SP, NNC | `2_Main_Coding_...xlsx` |
+| 7 | Return the main workbook | SP, NNC | email to the study lead |
+| 8 | Reconciliation meeting: discuss only rows on which you disagree | SP, NNC, study lead | |
+| 9 | Adjudication of rows still in disagreement; then the automated labels are unsealed and scored | study lead | |
+
+Do not start the main workbook before the calibration meeting, even if you receive it early.
+
+## 4. Rules
+
+1. **Code alone.** Do not discuss any row of the main workbook with the other coder until both main workbooks have been returned. Disagreements are expected; they are measured, not avoided. Calibration rows are discussed openly at the meeting.
+2. **Use only the text in the workbook.** Do not look up the articles, the releases online, or anything else. For the full-text decisions, the article text is in sheet `08_FULLTEXT_DOCUMENTS`.
 3. **Code what the text says, not what you know.** If a release describes mouse work without saying so, the model is not named, even if you know the paper.
 4. **Answer every yellow cell** with the dropdown lists; scoring matches exact text. If a row cannot be decided, choose `U` (or `cannot_assess`) and give the reason in NOTES.
 5. **Ask the study lead, not each other.** Each question and ruling is logged before it is answered and sent to both coders at the same time. A ruling applies from that point; do not change earlier answers unless the ruling says so.
-6. **Do not open any other file** in the package. The automated labels are in a sealed workbook held by the study lead.
+6. **Rulings take precedence.** In the main workbook, the rulings in sheet `04_CALIBRATION_RULINGS` and any later rulings sent by email take precedence over this manual where they differ.
 7. **Do not change an answer after the workbook is returned.** Your original answers are kept as submitted; reconciled answers are recorded separately.
 
-## 4. Order of work and priorities
+## 5. The workbooks
 
-| Step | Sheet | Rows | Time per row | Priority |
-|---|---|---|---|---|
-| 1 | `01a_CALIBRATION_RELEASES`, `01b_CALIBRATION_CLAIMS` | 8 + 6 | as below | Required first |
-| 2 | `02_RELEASES` | 215 | about 6 min | Highest |
-| 3 | `03_CLAIMS` | 120 | about 4 min | High |
-| 4 | `04_FULLTEXT` | 80 | about 6 min | Lower (exploratory if incomplete) |
-| 5 | `05_EXTRACTION` with `06_EXTRACTION_ENTRIES` | SS 40, SP 20 | about 6 min | Lower |
+**Calibration workbook** (`1_Calibration_<initials>_<name>.xlsx`)
 
-**Calibration.** Code the calibration sheets, return the workbook, and attend the calibration meeting. Calibration rows come from outside all validation samples, are discussed openly, and are not used to estimate performance. Definitions may be clarified at the meeting. The manual is then frozen, and the frozen version is sent to both coders before step 2.
+| Sheet | Rows | Decisions | Time per row |
+|---|---|---|---|
+| `00_START_HERE` | | Steps for this workbook | |
+| `01_MANUAL` | | This manual | |
+| `02_DEFINITIONS`, `03_WORKED_EXAMPLES` | | Definitions and examples | |
+| `04_CAL_RELEASES` | 8 | R1 to R12 | about 6 min |
+| `05_CAL_NUMBERS_ABSTRACT` | 6 | C1 to C5 | about 4 min |
+| `06_CAL_NUMBERS_FULLTEXT` | 6 (same numbers) | F1 to F3 | about 6 min |
+| `07_CAL_FULLTEXT_DOCUMENTS` | | Full texts for sheet 06 | |
+| `08_CAL_EXTRACTION`, `09_CAL_EXTRACTION_ENTRIES` | 2 | E1, E2 and entries | about 6 min |
+| `10_LOG` | | Record of each sitting | |
 
-**If time runs short,** finish steps 2 and 3. The paper's lead result depends on step 2. Step 4 can be reported as exploratory if it is incomplete; tell the study lead rather than rushing it.
+**Main workbook** (`2_Main_Coding_<initials>_<name>.xlsx`), in this order of work and priority:
 
-**Pace.** Work in sittings of at most 90 minutes and record each sitting in `09_LOG`. Complete one sheet before starting the next.
+| Order | Sheet | Rows | Decisions | Time per row | Priority |
+|---|---|---|---|---|---|
+| | `00_START_HERE`, `01_MANUAL`, `02_DEFINITIONS`, `03_WORKED_EXAMPLES` | | Reference | | |
+| | `04_CALIBRATION_RULINGS` | | Rulings agreed at the calibration meeting; read before starting | | |
+| 1 | `05_RELEASES` | 215 | R1 to R12 | about 6 min | Highest |
+| 2 | `06_NUMBERS_ABSTRACT` | 120 | C1 to C5 | about 4 min | High |
+| 3 | `07_NUMBERS_FULLTEXT` with `08_FULLTEXT_DOCUMENTS` | 80 | F1 to F3 | about 6 min | Lower |
+| 4 | `09_EXTRACTION` with `10_EXTRACTION_ENTRIES` | SP 40, NNC 20 | E1, E2 and entries | about 6 min | Lower |
+| | `11_LOG` | | Record of each sitting | | |
 
-**Sampling.** Rows are stratified random samples with known selection probabilities, shuffled so that position carries no information. Some kinds of row are over-represented by design; do not infer anything from how often you answer Y. One release row is shaded purple and flagged `SEEN IN DESIGN` because its text was read during classifier development; code it normally.
+Grey cells contain source text and are read only. Yellow cells are yours. One release row in `05_RELEASES` is shaded purple and flagged `SEEN IN DESIGN` because its text was read while the classifiers were developed; code it normally.
 
-## 5. Release decisions (sheet 02_RELEASES and 01a)
+**If time runs short,** finish sheets 05 and 06. The paper's lead result depends on sheet 05. Tell the study lead rather than rushing the later sheets.
+
+**Pace.** Work in sittings of at most 90 minutes and record each sitting in the log sheet. Complete one sheet before starting the next.
+
+**Sampling.** Rows are stratified random samples with known selection probabilities, shuffled so that position carries no information. Some kinds of row are over-represented by design; do not infer anything from how often you answer Y.
+
+## 6. Release decisions (sheets 04_CAL_RELEASES and 05_RELEASES)
 
 Source columns: `HEADLINE`, `FIRST_SENTENCE`, `WORDS_1_60`, `RELEASE_FULL_TEXT`, `SOURCE_ABSTRACT`.
 
@@ -117,7 +152,7 @@ Answer regardless of R5: a release can name the system and also use stage wordin
 If R7 is Y, give the approximate position of the first naming term in the body, counting the first word of the body as 1. The nearest 10 is sufficient. If R7 is N, enter 0.
 
 ### R10. Exact wording of that first mention
-Type the phrase as written, for example `in mouse models of glioma`. Leave blank if R7 is N. This shows which terms the classifier misses.
+Type the phrase as written, for example `in mouse models of glioma`. Leave blank if R7 is N.
 
 ### R11. Does the release state that further work is needed before clinical use?
 **Y**: further studies, trials, testing or validation are needed; something must happen before use in patients; not yet tested in people; "a clinical trial is now under way".
@@ -127,7 +162,7 @@ Type the phrase as written, for example `in mouse models of glioma`. Leave blank
 **Y**: a small sample, preliminary findings, an explicit limitation, caution about interpretation, "does not prove", "it is not yet clear whether".
 **N**: none. An R11 statement alone does not count.
 
-## 6. Numerical expressions in the abstract (sheet 03_CLAIMS and 01b)
+## 7. Numbers against the abstract (sheets 05_CAL_NUMBERS_ABSTRACT and 06_NUMBERS_ABSTRACT)
 
 Each row gives one number (`VALUE`), the release sentence containing it (`RELEASE_SENTENCE`), that sentence with the sentences before and after it (`RELEASE_CONTEXT`), and the source abstract.
 
@@ -159,43 +194,49 @@ For `direct_match` or `transparent_derivation`, quote a few words of the support
 
 Example: release "survival improved by 30%"; abstract "30 patients were enrolled". C3 = `same_number_different_result`, C4 = `outcome`.
 
-## 7. Numerical expressions in the full text (sheet 04_FULLTEXT)
+## 8. Numbers against the full text (sheets 06_CAL_NUMBERS_FULLTEXT and 07_NUMBERS_FULLTEXT)
 
-Each row gives a number, the release sentence and context, and the passages of the article in which a compatible number occurs: the same value or a rounding of it; for percentages, the proportion as a decimal; for durations, the value converted to another unit and written with that unit. The number is marked with 【 】. Passages where it carries the same sign or unit as the release are listed first, and at most 12 are shown; `N_CANDIDATE_PASSAGES` gives the total. The complete full text is in the folder `fulltexts`, in the file named in `FULLTEXT_FILE`. It is the text the classifier used and may contain extraction errors.
+Each row gives a number, the release sentence and context, and the passages of the article in which a compatible number occurs: the same value or a rounding of it; for percentages, the proportion as a decimal; for durations, the value converted to another unit and written with that unit. The number is marked with 【 】. Passages where it carries the same sign or unit as the release are listed first, and at most 12 are shown; `N_CANDIDATE_PASSAGES` gives the total.
+
+The complete article text is in the full-text documents sheet of the same workbook (`07_CAL_FULLTEXT_DOCUMENTS` or `08_FULLTEXT_DOCUMENTS`). Filter its `ROW_ID` column to the row you are coding (for example F001), or use Find (Ctrl+F or Cmd+F) within that sheet. Each document is split into numbered blocks in reading order. It is the text the classifier used and may contain extraction errors.
 
 ### F1. What support does the FULL TEXT give? (same categories as C3)
-Start with the candidate passages. If none matches, search the full-text file for derivations, tables or figure legends before choosing `no_support_found`. Numbers in references, affiliations, dates, methods details or figure axis labels are not support. If the text is too corrupted to judge, choose `cannot_assess` and say so in NOTES.
+Start with the candidate passages. If none matches, search the full-text document for derivations, tables or figure legends before choosing `no_support_found`. Numbers in references, affiliations, dates, methods details or figure axis labels are not support. If the text is too corrupted to judge, choose `cannot_assess` and say so in NOTES.
 
 ### F2. If `same_number_different_result`: what differs? (as C4)
 
 ### F3. Where in the full text?
-Passage number `[n]`, or section, table or figure, with a few words quoted.
+Passage number `[n]`, or block number, section, table or figure, with a few words quoted.
 
-## 8. Extraction audit (sheets 05_EXTRACTION and 06_EXTRACTION_ENTRIES)
+## 9. Extraction audit (sheets 08_CAL_EXTRACTION and 09_EXTRACTION, with the entries sheets)
 
-This checks what the extractor misses, so you list the numbers yourself without seeing what it found. Coder SS codes all 40 releases; coder SP codes the 20 marked `SS and SP` in `CODED_BY`.
+This checks what the automated extractor misses, so you list the numbers yourself without seeing what it found. In the main workbook, the main coder codes all 40 releases and the second coder the 20 releases provided in that workbook.
 
 For each release:
 1. Read the whole release in `RELEASE_FULL_TEXT`.
-2. In `06_EXTRACTION_ENTRIES`, add one row for every study claim (as defined for C1), in the order they appear: `ROW_ID` (from the dropdown), `VALUE_AS_WRITTEN` (for example `40%`, `2 years`, `18 of 45`), `CLAIM_TYPE` (dropdown), `WHAT_IT_DESCRIBES` (a few words: outcome and group) and `QUOTE_FROM_RELEASE` (the phrase containing it).
+2. In the entries sheet, add one row for every study claim (as defined for C1), in the order they appear: `ROW_ID` (from the dropdown), `VALUE_AS_WRITTEN` (for example `40%`, `2 years`, `18 of 45`), `CLAIM_TYPE` (dropdown), `WHAT_IT_DESCRIBES` (a few words: outcome and group) and `QUOTE_FROM_RELEASE` (the phrase containing it).
 3. List the same value twice if it describes two different results, for example 40% of mice survived and 40% of tumors shrank.
 4. For a ratio such as "18 of 45", enter one row with both numbers.
-5. In `05_EXTRACTION`, enter the number of claims you listed in `E1_n_study_claims` (0 if none) and set `E2_entries_complete` to Y.
+5. In the extraction sheet, enter the number of claims you listed in `E1_n_study_claims` (0 if none) and set `E2_entries_complete` to Y.
 
 Some releases contain no study claim; that is expected.
 
-## 9. When you are unsure
+## 10. When you are unsure
 
 Choose `U` or `cannot_assess` and explain why in NOTES. If you use these more than about ten times in a sheet, contact the study lead early, because a definition may need a ruling.
 
-## 10. Reconciliation and adjudication
+## 11. Calibration meeting
 
-1. Save your workbook with your initials and the date and send it to aaron.lawsonmclean@med.uni-jena.de.
-2. The study lead copies both sets of answers, unchanged, into `Reconciliation_and_Scoring.xlsx`. Agreement is computed at this point, before any discussion.
-3. You meet once with the study lead and discuss only the rows on which you disagree. Agreed answers are entered as consensus. Your original answers are not changed.
-4. Rows on which you still disagree are decided by the adjudicator, Aaron Lawson McLean, from the source text, before the sealed key is opened.
-5. Only then is the sealed key opened and the automated labels compared with the consensus.
+The calibration rows come from outside all the samples used to estimate performance. At the meeting you compare your calibration answers, row by row, with the study lead. For each disagreement the group decides whether it was a slip, genuinely ambiguous text (then `U` is correct), or an unclear definition (then a ruling is written). Automated answers are not shown. Rulings are entered in sheet `04_CALIBRATION_RULINGS` of the main workbooks before they are sent, and the manual is frozen from that point.
 
-## 11. Authorship
+## 12. Reconciliation and adjudication
 
-Calibration, independent coding, the extraction audit and the reconciliation meeting are the basis of the coders' contribution statement in the paper. Please record your working time in `09_LOG`.
+1. Save your main workbook with your initials and the date and send it to aaron.lawsonmclean@med.uni-jena.de.
+2. The study lead imports both sets of answers, unchanged, into the reconciliation workbook. Agreement is computed at this point, before any discussion.
+3. You meet once with the study lead and discuss only the rows on which you disagree. Agreed answers are recorded as consensus. Your original answers are not changed.
+4. Rows on which you still disagree are decided by the adjudicator, Aaron Lawson McLean, from the source text, before the automated labels are opened.
+5. Only then are the automated labels unsealed and compared with the consensus.
+
+## 13. Contribution
+
+Calibration, independent coding, the extraction audit and the reconciliation meeting are the basis of the coders' contribution statement in the paper. Please record your working time in the log sheet.

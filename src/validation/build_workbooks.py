@@ -1,11 +1,15 @@
-"""Build the coder workbooks, the full-text files, the sealed key and the reconciliation workbook.
+"""Build the self-contained coder workbooks, the sealed key and the reconciliation workbook.
 
 Usage:
   python build_workbooks.py --raw data/raw --derived data/derived --validation data/validation --out validation_package
 
-Rows are shuffled with a fixed seed so that strata cannot be inferred from position. Both
-coders receive the same rows in the same order, except that the extraction audit is coded in
-full by coder SS and in its first 20 rows by coder SP. Coders see only source text.
+Each coder receives two workbooks. Part 1 (calibration) contains the manual, definitions,
+worked examples and the calibration rows for every task. Part 2 (main coding) contains the
+manual, a sheet for the rulings agreed at the calibration meeting, all held-out rows, and the
+full texts needed for the full-text decisions. Nothing else is needed to code. Rows are shuffled
+with a fixed seed so that strata cannot be inferred from position; both coders receive the same
+rows in the same order, except that the second coder receives only the first 20 extraction-audit
+releases. Coders see only source text; automated labels are written only to the sealed key.
 """
 import argparse
 import json
@@ -21,9 +25,14 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(__file__))
 import textmeasures as tm  # noqa: E402
+from coders import CODERS, CODES, LEAD, LEAD_EMAIL  # noqa: E402
 
 SEED = 20261126
+MANUAL_VERSION_CAL = "4.0 (calibration), 29 November 2026"
+MANUAL_VERSION_MAIN = ("4.1 (frozen after the calibration meeting), 29 November 2026. Rulings in sheet "
+                       "04_CALIBRATION_RULINGS take precedence over this manual where they differ.")
 GREY = PatternFill("solid", fgColor="EEF0F3")
 YELLOW = PatternFill("solid", fgColor="FFF5CC")
 SEEN = PatternFill("solid", fgColor="E3D7EE")
@@ -42,8 +51,6 @@ MISMATCH = '"outcome,group_or_system,comparator,direction_or_timepoint,other,NA"
 KIND_TO_TYPE = {"count": "count", "percent": "percentage", "ratio": "ratio", "fold": "fold_change",
                 "survival": "survival_duration", "follow_up": "follow_up_duration",
                 "treatment": "treatment_duration", "other_duration": "other_duration"}
-CODERS = [("SS", "Sarah Schmidt"), ("SP", "Sunisha Pamnani")]
-SP_EXTRACTION_ROWS = 20
 
 REL_DEC = ["R1_glioma", "R2_abstract_evidence", "R3_model_headline", "R4_model_first_sentence",
            "R5_model_first60", "R6_first60_model_linked_to_finding", "R7_model_anywhere",
@@ -52,6 +59,7 @@ REL_DEC = ["R1_glioma", "R2_abstract_evidence", "R3_model_headline", "R4_model_f
 CL_DEC = ["C1_study_claim", "C2_claim_type", "C3_abstract_support", "C4_mismatch_reason", "C5_abstract_location"]
 FT_DEC = ["F1_fulltext_support", "F2_mismatch_reason", "F3_fulltext_location"]
 EX_DEC = ["E1_n_study_claims", "E2_entries_complete"]
+MANUAL_MD = os.path.join(os.path.dirname(__file__), "..", "..", "docs", "Coding_Manual.md")
 
 # ----------------------------------------------------------------------------- text helpers
 
@@ -132,7 +140,6 @@ def yn(x):
 
 
 # ----------------------------------------------------------------------------- workbook helpers
-
 
 def write_sheet(ws, df, source_cols, input_cols, widths, validations, flag_col=None, fill=GREY, height=150):
     cols = list(df.columns)
@@ -216,17 +223,18 @@ DEFINITIONS = [
      "same_number_different_result: the value appears but describes something else. no_support_found: not found. "
      "cannot_assess: the release statement is too vague to check.",
      "Check outcome, group/system, comparator, direction and time point before choosing direct_match."),
-    ("C4", "If same_number_different_result: what differs?", "outcome, group_or_system, comparator, direction_or_timepoint, other.",
+    ("C4", "If same_number_different_result: what differs?", "outcome, group_or_system, comparator, direction_or_timepoint, other (first that applies).",
      "NA for every other C3 answer.", ""),
     ("C5", "Where in the abstract?", "Quote the supporting phrase (a few words).", "Blank if no support.", ""),
     ("F1", "What support does the FULL TEXT give? (same categories as C3)",
-     "Use the candidate passages first; open the full-text file for derivations, tables or figures.", "As C3.", "Numbers in references, affiliations, dates or methods details are not support."),
+     "Use the candidate passages first; then search the full-text documents sheet (filter ROW_ID) for derivations, tables or figure legends.",
+     "As C3.", "Numbers in references, affiliations, dates or methods details are not support."),
     ("F2", "If same_number_different_result: what differs?", "As C4.", "NA otherwise.", ""),
-    ("F3", "Where in the full text?", "Passage number [n], or section, table or figure, with a few words quoted.", "Blank if none.", ""),
+    ("F3", "Where in the full text?", "Passage number [n] or block number, or section, table or figure, with a few words quoted.", "Blank if none.", ""),
     ("E1", "Number of study-specific numerical claims in the whole release",
      "Count every number that reports a result, quantity or characteristic of this study, as defined for C1.", "0 if none.",
-     "List each one as a row in sheet 06_EXTRACTION_ENTRIES before entering the count."),
-    ("E2", "Entries complete for this release?", "Y once every claim has been entered in 06_EXTRACTION_ENTRIES.", "", ""),
+     "List each one as a row in the extraction entries sheet before entering the count."),
+    ("E2", "Entries complete for this release?", "Y once every claim has been entered in the extraction entries sheet.", "", ""),
 ]
 
 NAMING = [
@@ -248,8 +256,166 @@ WORKED = [
     ("Linked mention", "Release, first 60 words: 'In mice, the compound shrank glioblastomas by half.'", "R5 = Y, R6 = Y."),
     ("Same number, different result", "Release: 'survival improved by 30%'; abstract: '30 patients were enrolled'.", "C3 = same_number_different_result, C4 = outcome."),
     ("Transparent derivation", "Release: 'two years'; abstract: '24 months'.", "C3 = transparent_derivation."),
+    ("Extraction: repeated value", "Release: '40% of mice survived ... 40% of tumors shrank'.", "Two entry rows, one per result."),
+    ("Extraction: ratio", "Release: '18 of 45 patients responded'.", "One entry row, VALUE_AS_WRITTEN = 18 of 45, CLAIM_TYPE = ratio."),
 ]
 
+
+# ----------------------------------------------------------------------------- sheets shared by all workbooks
+
+
+def header_row(ws, cols, widths):
+    ws.append(cols)
+    for j, (c, w) in enumerate(zip(cols, widths), 1):
+        ws.cell(row=1, column=j).font = Font(bold=True)
+        ws.cell(row=1, column=j).fill = HEAD
+        ws.cell(row=1, column=j).alignment = Alignment(wrap_text=True, vertical="center")
+        ws.column_dimensions[get_column_letter(j)].width = w
+
+
+def manual_sheet(wb, version):
+    """The coding manual, one paragraph per row in a single wide column; table rows are joined with ' | '."""
+    ws = wb.create_sheet("01_MANUAL")
+    md = open(MANUAL_MD, encoding="utf-8").read().replace("{{VERSION}}", version)
+    ws.column_dimensions["A"].width = 150
+    first_table_row = True
+    for line in md.split("\n"):
+        if re.match(r"^\|[-\s|]+\|$", line):
+            continue
+        if line.startswith("|"):
+            cells = [re.sub(r"[`*]", "", c.strip()) for c in line.strip("|").split("|")]
+            ws.append(["    " + "  |  ".join(cells)])
+            c = ws.cell(row=ws.max_row, column=1)
+            c.alignment = WRAP
+            c.border = THIN
+            if first_table_row:
+                c.font = Font(bold=True)
+                c.fill = GREY
+            first_table_row = False
+            continue
+        first_table_row = True
+        level = len(line) - len(line.lstrip("#")) if line.startswith("#") else 0
+        text = re.sub(r"\*\*([^*]+)\*\*", r"\1", line).replace("`", "").lstrip("# ").rstrip()
+        if text.startswith("- "):
+            text = "    • " + text[2:]
+        ws.append([text])
+        c = ws.cell(row=ws.max_row, column=1)
+        c.alignment = WRAP
+        if level:
+            c.font = Font(bold=True, size={1: 14, 2: 12, 3: 11}.get(level, 11))
+            if level <= 2:
+                c.fill = HEAD
+        elif re.match(r"^\*\*[^*]+:\*\*", line) or re.match(r"^\*\*[^*]+\*\*\s*$", line):
+            c.font = Font(bold=True)
+    ws.sheet_view.showGridLines = False
+    return ws
+
+
+def definitions_sheets(wb):
+    wd = wb.create_sheet("02_DEFINITIONS")
+    header_row(wd, ["Code", "Question", "Answer when", "Other answers", "Decided in advance"], [7, 42, 70, 55, 70])
+    for d in DEFINITIONS:
+        wd.append(list(d))
+    wd.append([])
+    for ln in NAMING:
+        wd.append(["", ln])
+    for row in wd.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = WRAP
+    wd.freeze_panes = "B2"
+    ww = wb.create_sheet("03_WORKED_EXAMPLES")
+    header_row(ww, ["Case", "Text", "Coding"], [28, 80, 80])
+    for w_ in WORKED:
+        ww.append(list(w_))
+    for row in ww.iter_rows(min_row=2):
+        for cell in row:
+            cell.alignment = WRAP
+
+
+def fulltext_documents_sheet(wb, title, files, block_chars=1500):
+    """Full texts split into numbered blocks at sentence boundaries; one row per block."""
+    ws = wb.create_sheet(title)
+    header_row(ws, ["ROW_ID", "BLOCK", "TEXT"], [9, 8, 160])
+    for rid, text in files.items():
+        sents = re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", text).strip())
+        blocks, cur = [], ""
+        for s in sents:
+            while len(s) > block_chars:  # very long unbroken runs (tables) are cut
+                if cur:
+                    blocks.append(cur)
+                    cur = ""
+                blocks.append(s[:block_chars])
+                s = s[block_chars:]
+            if len(cur) + len(s) + 1 > block_chars and cur:
+                blocks.append(cur)
+                cur = s
+            else:
+                cur = (cur + " " + s).strip()
+        if cur:
+            blocks.append(cur)
+        for b, txt in enumerate(blocks, 1):
+            ws.append([rid, b, txt])
+            ws.cell(row=ws.max_row, column=3).alignment = WRAP
+            ws.cell(row=ws.max_row, column=1).fill = GREY
+    ws.freeze_panes = "C2"
+    ws.auto_filter.ref = f"A1:C{ws.max_row}"
+    return ws
+
+
+def entries_sheet(wb, title, ids):
+    we = wb.create_sheet(title)
+    cols = ["ROW_ID", "VALUE_AS_WRITTEN", "CLAIM_TYPE", "WHAT_IT_DESCRIBES", "QUOTE_FROM_RELEASE"]
+    header_row(we, cols, [10, 16, 22, 50, 70])
+    dv1 = DataValidation(type="list", formula1='"' + ",".join(ids) + '"', allow_blank=True, showErrorMessage=True)
+    dv2 = DataValidation(type="list", formula1=CLAIM_TYPES.replace(",not_a_claim", ""), allow_blank=True, showErrorMessage=True)
+    we.add_data_validation(dv1)
+    we.add_data_validation(dv2)
+    n = 60 if len(ids) <= 3 else 600
+    dv1.add(f"A2:A{n}")
+    dv2.add(f"C2:C{n}")
+    for i in range(2, n + 1):
+        for j in range(1, 6):
+            we.cell(row=i, column=j).fill = YELLOW
+            we.cell(row=i, column=j).alignment = WRAP
+    we.freeze_panes = "A2"
+
+
+def log_sheet(wb, title):
+    wl = wb.create_sheet(title)
+    header_row(wl, ["Date", "Start time", "End time", "Sheet", "Rows coded (from-to)", "Comments"], [14, 12, 12, 26, 20, 60])
+
+
+def rulings_sheet(wb):
+    ws = wb.create_sheet("04_CALIBRATION_RULINGS")
+    ws.append(["RULINGS AGREED AT THE CALIBRATION MEETING (entered by the study lead before this workbook is sent)"])
+    ws.cell(row=1, column=1).font = Font(bold=True, size=12)
+    ws.append(["Read these before starting. They take precedence over the manual where they differ. Later rulings are sent by email to both coders at the same time; add them below with their date."])
+    ws.append([])
+    ws.append(["No.", "Date", "Decision", "Ruling", "Calibration row that prompted it"])
+    for j, w in enumerate([6, 12, 12, 100, 30], 1):
+        ws.column_dimensions[get_column_letter(j)].width = w
+        ws.cell(row=4, column=j).font = Font(bold=True)
+        ws.cell(row=4, column=j).fill = HEAD
+    for i in range(5, 41):
+        ws.cell(row=i, column=1).value = i - 4
+        for j in range(2, 6):
+            ws.cell(row=i, column=j).alignment = WRAP
+    ws.freeze_panes = "A5"
+
+
+def start_sheet(wb, lines):
+    ws = wb.active
+    ws.title = "00_START_HERE"
+    ws.column_dimensions["A"].width = 130
+    for ln in lines:
+        ws.append([ln])
+        c = ws.cell(row=ws.max_row, column=1)
+        c.alignment = Alignment(wrap_text=True, vertical="top")
+        if ln.isupper():
+            c.font = Font(bold=True, size=12)
+        elif ln.startswith(("Workbook", "PART")):
+            c.font = Font(bold=True, size=13)
+    ws.sheet_view.showGridLines = False
 
 # ----------------------------------------------------------------------------- build
 
@@ -309,22 +475,34 @@ def build(args):
             n, txt = passages(ft_text[r.doi], {"value": c.value, "kind": c.kind,
                                                "unit": c.unit if isinstance(c.unit, str) else None})
             row.update({"URL": "https://www.sciencedaily.com" + r.path, "ARTICLE_DOI": r.doi,
-                        "FULLTEXT_FILE": f"fulltexts/{rid}.txt", "VALUE": c.value if c.decimals else int(c.value),
+                        "FULLTEXT_LOCATION": f"documents sheet, ROW_ID {rid}", "VALUE": c.value if c.decimals else int(c.value),
                         "RELEASE_SENTENCE": sent, "RELEASE_CONTEXT": ctx, "N_CANDIDATE_PASSAGES": n,
                         "CANDIDATE_PASSAGES": txt})
             row.update({d: None for d in FT_DEC})
         row["NOTES"] = None
         return row, c
 
-    # ---------------- calibration
-    cal_rel_rows = [release_row(f"K{i + 1:02d}", p) for i, p in enumerate(cal_r.path.iloc[rng.permutation(len(cal_r))])]
-    cal_cl_rows = []
-    cal_c = cal_c.iloc[rng.permutation(len(cal_c))].reset_index(drop=True)
-    for i, r in cal_c.iterrows():
-        row, _ = claim_row(f"L{i + 1:02d}", r, "abstract")
-        cal_cl_rows.append(row)
+    def extraction_row(rid, path, coded_by):
+        rec = by_path[path]
+        return {"ROW_ID": rid, "CODED_BY": coded_by, "URL": "https://www.sciencedaily.com" + path,
+                "HEADLINE": rec.get("title", ""), "RELEASE_FULL_TEXT": rec["release_text"],
+                "E1_n_study_claims": None, "E2_entries_complete": None, "NOTES": None}
 
-    # ---------------- releases
+    # ---------------- calibration (outside all held-out samples)
+    cal_r = cal_r.iloc[rng.permutation(len(cal_r))].reset_index(drop=True)
+    cal_rel_rows = [release_row(f"K{i + 1:02d}", p) for i, p in enumerate(cal_r.path)]
+    cal_c = cal_c.iloc[rng.permutation(len(cal_c))].reset_index(drop=True)
+    cal_cl_rows, cal_ft_rows, cal_files = [], [], {}
+    for i, r in cal_c.iterrows():
+        cal_cl_rows.append(claim_row(f"L{i + 1:02d}", r, "abstract")[0])
+        rid = f"M{i + 1:02d}"
+        cal_ft_rows.append(claim_row(rid, r, "fulltext")[0])
+        cal_files[rid] = ft_text[r.doi]
+    # extraction practice: the first two calibration releases with at least one extracted expression
+    cal_ex_paths = [p for p in cal_r.path if (claims.path == p).any()][:2]
+    cal_ex_rows = [extraction_row(f"X{i + 1:02d}", p, "both coders") for i, p in enumerate(cal_ex_paths)]
+
+    # ---------------- held-out releases
     s_rel = s_rel.iloc[rng.permutation(len(s_rel))].reset_index(drop=True)
     R, RK = [], []
     for i, r in s_rel.iterrows():
@@ -334,7 +512,7 @@ def build(args):
         RK.append(release_key(rid, r.path, flag, r.stratum, r.weight))
     rel_df, rel_key = pd.DataFrame(R), pd.DataFrame(RK)
 
-    # ---------------- claims, abstract layer
+    # ---------------- held-out numbers, abstract layer
     s_cl = s_cl.iloc[rng.permutation(len(s_cl))].reset_index(drop=True)
     C, CK = [], []
     for i, r in s_cl.iterrows():
@@ -345,7 +523,7 @@ def build(args):
                    "M_C2": KIND_TO_TYPE[c.kind], "M_C3_typed": yn(c.in_abstract), "M_C3_untyped": yn(c.in_abstract_untyped)})
     cl_df, cl_key = pd.DataFrame(C), pd.DataFrame(CK)
 
-    # ---------------- claims, full-text layer
+    # ---------------- held-out numbers, full-text layer
     s_ft = s_ft.iloc[rng.permutation(len(s_ft))].reset_index(drop=True)
     F, FK, files = [], [], {}
     for i, r in s_ft.iterrows():
@@ -357,27 +535,23 @@ def build(args):
                    "M_F1_typed": yn(bool(c.in_fulltext)), "M_F1_untyped": yn(bool(c.in_fulltext_untyped))})
     ft_df, ft_key = pd.DataFrame(F), pd.DataFrame(FK)
 
-    # ---------------- extraction audit
+    # ---------------- held-out extraction audit
+    n_second = next(c[3] for c in CODERS if c[3])
     s_ex = s_ex.iloc[rng.permutation(len(s_ex))].reset_index(drop=True)
     E, EK, EM = [], [], []
     for i, r in s_ex.iterrows():
         rid = f"E{i + 1:02d}"
-        rec = by_path[r.path]
-        E.append({"ROW_ID": rid, "CODED_BY": "SS and SP" if i < SP_EXTRACTION_ROWS else "SS only",
-                  "URL": "https://www.sciencedaily.com" + r.path, "HEADLINE": rec.get("title", ""),
-                  "RELEASE_FULL_TEXT": rec["release_text"], "E1_n_study_claims": None, "E2_entries_complete": None,
-                  "NOTES": None})
+        E.append(extraction_row(rid, r.path, "both coders" if i < n_second else f"{CODES[0]} only"))
         EK.append({"ROW_ID": rid, "path": r.path, "stratum": r.stratum, "weight": r.weight,
                    "M_n_expressions": int((claims.path == r.path).sum())})
         for _, c in claims[claims.path == r.path].iterrows():
             EM.append({"ROW_ID": rid, "M_value": c.value, "M_kind": c.kind, "M_context": c.context})
     ex_df, ex_key, ex_machine = pd.DataFrame(E), pd.DataFrame(EK), pd.DataFrame(EM)
 
-    # ---------------- coder workbooks
+    # ---------------- column layouts
     rel_src = ["ROW_ID", "FLAG", "URL", "HEADLINE", "FIRST_SENTENCE", "WORDS_1_60", "RELEASE_FULL_TEXT", "SOURCE_ABSTRACT"]
     rel_w = {"ROW_ID": 8, "FLAG": 10, "URL": 16, "HEADLINE": 28, "FIRST_SENTENCE": 38, "WORDS_1_60": 44,
-             "RELEASE_FULL_TEXT": 80, "SOURCE_ABSTRACT": 70, "R2_abstract_evidence": 22, "R10_first_mention_wording": 26,
-             "NOTES": 30}
+             "RELEASE_FULL_TEXT": 80, "SOURCE_ABSTRACT": 70, "R2_abstract_evidence": 22, "R10_first_mention_wording": 26, "NOTES": 30}
     rel_val = [(YNU, ["R1_glioma", "R3_model_headline", "R4_model_first_sentence", "R5_model_first60", "R7_model_anywhere",
                       "R8_stage_wording_first60", "R11_further_work_stated", "R12_limitation_stated"], "list"),
                (EVIDENCE, ["R2_abstract_evidence"], "list"), (YNNAU, ["R6_first60_model_linked_to_finding"], "list"),
@@ -388,134 +562,107 @@ def build(args):
             "C5_abstract_location": 30, "NOTES": 30}
     cl_val = [(YNU, ["C1_study_claim"], "list"), (CLAIM_TYPES, ["C2_claim_type"], "list"),
               (SUPPORT, ["C3_abstract_support"], "list"), (MISMATCH, ["C4_mismatch_reason"], "list")]
-    ft_src = ["ROW_ID", "URL", "ARTICLE_DOI", "FULLTEXT_FILE", "VALUE", "RELEASE_SENTENCE", "RELEASE_CONTEXT",
+    ft_src = ["ROW_ID", "URL", "ARTICLE_DOI", "FULLTEXT_LOCATION", "VALUE", "RELEASE_SENTENCE", "RELEASE_CONTEXT",
               "N_CANDIDATE_PASSAGES", "CANDIDATE_PASSAGES"]
-    ft_w = {"ROW_ID": 8, "URL": 16, "ARTICLE_DOI": 18, "FULLTEXT_FILE": 18, "VALUE": 9, "RELEASE_SENTENCE": 40,
+    ft_w = {"ROW_ID": 8, "URL": 16, "ARTICLE_DOI": 18, "FULLTEXT_LOCATION": 18, "VALUE": 9, "RELEASE_SENTENCE": 40,
             "RELEASE_CONTEXT": 50, "N_CANDIDATE_PASSAGES": 10, "CANDIDATE_PASSAGES": 100, "F1_fulltext_support": 26,
             "F2_mismatch_reason": 20, "F3_fulltext_location": 30, "NOTES": 30}
     ft_val = [(SUPPORT, ["F1_fulltext_support"], "list"), (MISMATCH, ["F2_mismatch_reason"], "list")]
     ex_src = ["ROW_ID", "CODED_BY", "URL", "HEADLINE", "RELEASE_FULL_TEXT"]
-    ex_w = {"ROW_ID": 8, "CODED_BY": 10, "URL": 16, "HEADLINE": 30, "RELEASE_FULL_TEXT": 100, "E1_n_study_claims": 12,
+    ex_w = {"ROW_ID": 8, "CODED_BY": 12, "URL": 16, "HEADLINE": 30, "RELEASE_FULL_TEXT": 100, "E1_n_study_claims": 12,
             "E2_entries_complete": 12, "NOTES": 30}
+    ex_val = [(None, ["E1_n_study_claims"], "whole0"), ('"Y,N"', ["E2_entries_complete"], "list")]
 
-    for code, name in CODERS:
+    common = [
+        "RULES (full text in sheet 01_MANUAL)",
+        "1. Code alone. Do not discuss rows of the main workbook with the other coder until both main workbooks have been returned.",
+        "2. Use only the text in this workbook. Do not look up the articles, the releases online, or anything else.",
+        "3. Code what the text says, not what you know or believe about the study.",
+        "4. Answer every yellow cell with the dropdown lists. If a row cannot be decided, choose U (or cannot_assess) and explain in NOTES.",
+        f"5. Send questions to {LEAD} ({LEAD_EMAIL}), not to the other coder. Rulings are sent to both coders at the same time.",
+        "6. Grey cells are source text (read only). Yellow cells are yours. Work in sittings of at most 90 minutes and record each in the log sheet.",
+        "",
+    ]
+    for code, name, role, n_ex in CODERS:
+        tag = f"{code}_{name.replace(' ', '_')}"
+        # ======== Part 1: calibration
         wb = Workbook()
-        ws = wb.active
-        ws.title = "00_START_HERE"
-        ws.column_dimensions["A"].width = 125
-        n_ex = len(ex_df) if code == "SS" else SP_EXTRACTION_ROWS
-        lines = [
-            "VALIDATION OF AUTOMATED CLASSIFIERS: GLIOMA RESEARCH PRESS RELEASES",
-            f"Coder workbook: {name} ({code})",
+        start_sheet(wb, [
+            "PART 1 OF 2: CALIBRATION WORKBOOK",
+            f"Workbook for {name} ({code}), {role}. Glioma press release study, validation of the automated classifiers.",
             "",
-            "Read Coding_Manual.docx in full before you start. This page is a summary only.",
+            "WHAT TO DO NOW",
+            "Step 1. Read the manual in sheet 01_MANUAL (about 30 minutes). Sheets 02 and 03 give the definitions and worked examples in short form.",
+            "Step 2. Code all calibration sheets, alone, in this order: 04_CAL_RELEASES (8 rows), 05_CAL_NUMBERS_ABSTRACT (6 rows), "
+            "06_CAL_NUMBERS_FULLTEXT (the same 6 numbers against the full text in sheet 07), 08_CAL_EXTRACTION with 09_CAL_EXTRACTION_ENTRIES "
+            "(2 releases). This takes about 2 hours. Record your times in 10_LOG.",
+            f"Step 3. Save the file as 1_Calibration_{code}_<date>.xlsx and email it to {LEAD} ({LEAD_EMAIL}).",
+            "Step 4. Attend the calibration meeting. There, both coders and the study lead go through these rows together; this is the only "
+            "coding that is discussed openly. Rulings agreed at the meeting are entered in the main workbook.",
+            "Step 5. You then receive Part 2 (main coding workbook). Do not start it before the calibration meeting.",
             "",
-            "RULES",
-            "1. Code alone. Do not discuss any held-out row with the other coder until both workbooks are complete.",
-            "2. Use only the text in this workbook and, for sheet 04, the full-text files supplied. Do not look up anything else.",
-            "3. Code what the text says, not what you know or believe about the study.",
-            "4. Answer every yellow cell using the dropdown lists. If a row cannot be decided, choose U (or cannot_assess) and explain in NOTES.",
-            "5. Send questions to Aaron Lawson McLean, not to the other coder. Every ruling is sent to both coders at the same time.",
+            "Calibration rows are not part of the study samples and are not used to estimate performance. Code them as carefully as real rows; "
+            "their purpose is to find where the definitions are unclear.",
             "",
-            "ORDER OF WORK",
-            f"Step 1, calibration: sheets 01a_CALIBRATION_RELEASES ({len(cal_rel_rows)} rows) and 01b_CALIBRATION_CLAIMS ({len(cal_cl_rows)} rows). "
-            "Code them, return the workbook, and attend the calibration meeting. Calibration rows are discussed openly and are not used to "
-            "estimate performance. After the meeting the manual is frozen.",
-            f"Step 2: 02_RELEASES ({len(rel_df)} rows, about 6 minutes each). Highest priority.",
-            f"Step 3: 03_CLAIMS ({len(cl_df)} rows, about 4 minutes each). High priority.",
-            f"Step 4: 04_FULLTEXT ({len(ft_df)} rows, about 6 minutes each). Lower priority; if time runs short, finish steps 2 and 3 first.",
-            f"Step 5: 05_EXTRACTION ({n_ex} whole releases, about 6 minutes each) with entries in 06_EXTRACTION_ENTRIES.",
-            "07_DEFINITIONS and 08_WORKED_EXAMPLES: definitions, pre-decided edge cases and examples. 09_LOG: record each sitting.",
-            "",
-            "Grey cells are source text (read only). Yellow cells are yours. One release row (purple, SEEN IN DESIGN) is coded normally.",
-            "Work in sittings of at most 90 minutes.",
-            "When finished, save the file with your initials and the date and send it to aaron.lawsonmclean@med.uni-jena.de.",
-        ]
-        for ln in lines:
-            ws.append([ln])
-            cell = ws.cell(row=ws.max_row, column=1)
-            cell.alignment = Alignment(wrap_text=True)
-            if ln.isupper() or ln.startswith("Coder workbook"):
-                cell.font = Font(bold=True, size=12 if ln.isupper() else 11)
-        write_sheet(wb.create_sheet("01a_CALIBRATION_RELEASES"), pd.DataFrame(cal_rel_rows), rel_src,
-                    REL_DEC + ["NOTES"], rel_w, rel_val, fill=CAL)
-        write_sheet(wb.create_sheet("01b_CALIBRATION_CLAIMS"), pd.DataFrame(cal_cl_rows), cl_src,
-                    CL_DEC + ["NOTES"], cl_w, cl_val, fill=CAL)
-        write_sheet(wb.create_sheet("02_RELEASES"), rel_df, rel_src, REL_DEC + ["NOTES"], rel_w, rel_val, flag_col="FLAG")
-        write_sheet(wb.create_sheet("03_CLAIMS"), cl_df, cl_src, CL_DEC + ["NOTES"], cl_w, cl_val)
-        write_sheet(wb.create_sheet("04_FULLTEXT"), ft_df, ft_src, FT_DEC + ["NOTES"], ft_w, ft_val)
-        write_sheet(wb.create_sheet("05_EXTRACTION"), ex_df.iloc[:n_ex], ex_src, EX_DEC + ["NOTES"], ex_w,
-                    [(None, ["E1_n_study_claims"], "whole0"), ('"Y,N"', ["E2_entries_complete"], "list")], height=200)
-        we = wb.create_sheet("06_EXTRACTION_ENTRIES")
-        ent_cols = ["ROW_ID", "VALUE_AS_WRITTEN", "CLAIM_TYPE", "WHAT_IT_DESCRIBES", "QUOTE_FROM_RELEASE"]
-        we.append(ent_cols)
-        for j, (c, wdt) in enumerate(zip(ent_cols, [10, 16, 22, 50, 70]), 1):
-            we.cell(row=1, column=j).font = Font(bold=True)
-            we.cell(row=1, column=j).fill = HEAD
-            we.column_dimensions[get_column_letter(j)].width = wdt
-        ids = ",".join(ex_df.ROW_ID.iloc[:n_ex])
-        dv1 = DataValidation(type="list", formula1=f'"{ids}"', allow_blank=True, showErrorMessage=True)
-        dv2 = DataValidation(type="list", formula1=CLAIM_TYPES.replace(",not_a_claim", ""), allow_blank=True, showErrorMessage=True)
-        we.add_data_validation(dv1)
-        we.add_data_validation(dv2)
-        dv1.add("A2:A600")
-        dv2.add("C2:C600")
-        for i in range(2, 601):
-            for j in range(1, 6):
-                we.cell(row=i, column=j).fill = YELLOW
-                we.cell(row=i, column=j).alignment = WRAP
-        we.freeze_panes = "A2"
-        wd = wb.create_sheet("07_DEFINITIONS")
-        wd.append(["Code", "Question", "Answer when", "Other answers", "Decided in advance"])
-        for j, wdt in enumerate([7, 42, 70, 55, 70], 1):
-            wd.column_dimensions[get_column_letter(j)].width = wdt
-            wd.cell(row=1, column=j).font = Font(bold=True)
-            wd.cell(row=1, column=j).fill = HEAD
-        for d in DEFINITIONS:
-            wd.append(list(d))
-        wd.append([])
-        for ln in NAMING:
-            wd.append(["", ln])
-        for row in wd.iter_rows(min_row=2):
-            for cell in row:
-                cell.alignment = WRAP
-        wd.freeze_panes = "B2"
-        ww = wb.create_sheet("08_WORKED_EXAMPLES")
-        ww.append(["Case", "Text", "Coding"])
-        for j, wdt in enumerate([28, 80, 80], 1):
-            ww.column_dimensions[get_column_letter(j)].width = wdt
-            ww.cell(row=1, column=j).font = Font(bold=True)
-            ww.cell(row=1, column=j).fill = HEAD
-        for w_ in WORKED:
-            ww.append(list(w_))
-        for row in ww.iter_rows(min_row=2):
-            for cell in row:
-                cell.alignment = WRAP
-        wl = wb.create_sheet("09_LOG")
-        wl.append(["Date", "Start time", "End time", "Sheet", "Rows coded (from-to)", "Comments"])
-        for j in range(1, 7):
-            wl.cell(row=1, column=j).font = Font(bold=True)
-            wl.cell(row=1, column=j).fill = HEAD
-            wl.column_dimensions[get_column_letter(j)].width = 18 if j < 6 else 60
-        wb.save(os.path.join(out, f"Coder_{code}_{name.replace(' ', '_')}.xlsx"))
+        ] + common)
+        manual_sheet(wb, MANUAL_VERSION_CAL)
+        definitions_sheets(wb)
+        write_sheet(wb.create_sheet("04_CAL_RELEASES"), pd.DataFrame(cal_rel_rows), rel_src, REL_DEC + ["NOTES"], rel_w, rel_val, fill=CAL)
+        write_sheet(wb.create_sheet("05_CAL_NUMBERS_ABSTRACT"), pd.DataFrame(cal_cl_rows), cl_src, CL_DEC + ["NOTES"], cl_w, cl_val, fill=CAL)
+        write_sheet(wb.create_sheet("06_CAL_NUMBERS_FULLTEXT"), pd.DataFrame(cal_ft_rows), ft_src, FT_DEC + ["NOTES"], ft_w, ft_val, fill=CAL)
+        fulltext_documents_sheet(wb, "07_CAL_FULLTEXT_DOCUMENTS", cal_files)
+        write_sheet(wb.create_sheet("08_CAL_EXTRACTION"), pd.DataFrame(cal_ex_rows), ex_src, EX_DEC + ["NOTES"], ex_w, ex_val, fill=CAL, height=200)
+        entries_sheet(wb, "09_CAL_EXTRACTION_ENTRIES", [r["ROW_ID"] for r in cal_ex_rows])
+        log_sheet(wb, "10_LOG")
+        wb.save(os.path.join(out, f"1_Calibration_{tag}.xlsx"))
 
-    # ---------------- full-text files (identical for both coders)
-    fdir = os.path.join(out, "fulltexts")
-    os.makedirs(fdir, exist_ok=True)
-    for rid, t in files.items():
-        with open(os.path.join(fdir, f"{rid}.txt"), "w", encoding="utf-8") as fh:
-            fh.write(re.sub(r"(?<=[.!?])\s+(?=[A-Z])", "\n", t))
+        # ======== Part 2: main coding
+        m = len(ex_df) if n_ex is None else n_ex
+        wb = Workbook()
+        start_sheet(wb, [
+            "PART 2 OF 2: MAIN CODING WORKBOOK",
+            f"Workbook for {name} ({code}), {role}. Glioma press release study, validation of the automated classifiers.",
+            "",
+            "BEFORE YOU START",
+            "Start only after the calibration meeting. Read the rulings in sheet 04_CALIBRATION_RULINGS: they were agreed at the meeting and take "
+            "precedence over the manual (sheet 01_MANUAL) where they differ.",
+            "",
+            "WHAT TO DO, IN THIS ORDER",
+            f"Step 1. 05_RELEASES ({len(rel_df)} rows, about 6 minutes each). Highest priority: the paper's lead result depends on this sheet.",
+            f"Step 2. 06_NUMBERS_ABSTRACT ({len(cl_df)} rows, about 4 minutes each). High priority.",
+            f"Step 3. 07_NUMBERS_FULLTEXT ({len(ft_df)} rows, about 6 minutes each). The article texts are in 08_FULLTEXT_DOCUMENTS: filter its ROW_ID "
+            "column to the row you are coding, or use Find within that sheet.",
+            f"Step 4. 09_EXTRACTION ({m} releases, about 6 minutes each): list every study claim in 10_EXTRACTION_ENTRIES, then enter the count.",
+            f"Step 5. Save the file as 2_Main_{code}_<date>.xlsx and email it to {LEAD} ({LEAD_EMAIL}). Do not change any answer after sending.",
+            "Step 6. Attend the reconciliation meeting, where only rows on which the two coders disagree are discussed. Remaining disagreements "
+            "are decided by the study lead before the automated labels are opened.",
+            "",
+            "If time runs short, finish steps 1 and 2 and tell the study lead; do not rush the later sheets.",
+            "One release row is shaded purple and flagged SEEN IN DESIGN; code it normally.",
+            "",
+        ] + common)
+        manual_sheet(wb, MANUAL_VERSION_MAIN)
+        definitions_sheets(wb)
+        rulings_sheet(wb)
+        write_sheet(wb.create_sheet("05_RELEASES"), rel_df, rel_src, REL_DEC + ["NOTES"], rel_w, rel_val, flag_col="FLAG")
+        write_sheet(wb.create_sheet("06_NUMBERS_ABSTRACT"), cl_df, cl_src, CL_DEC + ["NOTES"], cl_w, cl_val)
+        write_sheet(wb.create_sheet("07_NUMBERS_FULLTEXT"), ft_df, ft_src, FT_DEC + ["NOTES"], ft_w, ft_val)
+        fulltext_documents_sheet(wb, "08_FULLTEXT_DOCUMENTS", files)
+        write_sheet(wb.create_sheet("09_EXTRACTION"), ex_df.iloc[:m], ex_src, EX_DEC + ["NOTES"], ex_w, ex_val, height=200)
+        entries_sheet(wb, "10_EXTRACTION_ENTRIES", list(ex_df.ROW_ID.iloc[:m]))
+        log_sheet(wb, "11_LOG")
+        wb.save(os.path.join(out, f"2_Main_Coding_{tag}.xlsx"))
 
-    # ---------------- sealed key
+    # ---------------- sealed key (held-out rows only)
     wb = Workbook()
     ws = wb.active
     ws.title = "00_SEALED"
     ws.column_dimensions["A"].width = 120
-    for ln in ["MACHINE LABELS AND DESIGN WEIGHTS. DO NOT OPEN UNTIL CONSENSUS CODING IS COMPLETE.",
-               "Study lead only. Row order matches the coder and reconciliation workbooks.",
+    for ln in ["MACHINE LABELS AND DESIGN WEIGHTS. DO NOT OPEN UNTIL RECONCILIATION AND ADJUDICATION ARE COMPLETE.",
+               "Study lead only. Use import_coder_workbooks.py --unseal rather than opening this file.",
                "M_LH: living-human outcome detected. M_COHORT: no living-human outcome detected and animal, in vitro or ex vivo evidence detected.",
                "M_C3_typed and M_F1_typed: type-matched rule (primary); _untyped: value-only comparison rule.",
-               "Sheet 05_EXTRACTION_MACHINE lists every numerical expression extracted from the audit releases."]:
+               "Sheet 05_EXTRACTION_EXPRESSIONS lists every numerical expression extracted from the audit releases."]:
         ws.append([ln])
     for title, df in [("01_RELEASES_MACHINE", rel_key), ("02_CLAIMS_MACHINE", cl_key), ("03_FULLTEXT_MACHINE", ft_key),
                       ("04_EXTRACTION_MACHINE", ex_key), ("05_EXTRACTION_EXPRESSIONS", ex_machine)]:
@@ -529,11 +676,9 @@ def build(args):
     wb.save(os.path.join(out, "KEY_machine_labels_SEALED.xlsx"))
 
     build_reconciliation(out, rel_key, cl_key, ft_key, ex_key)
-    print(f"calibration {len(cal_rel_rows)}+{len(cal_cl_rows)}, releases {len(rel_df)}, claims {len(cl_df)}, "
-          f"full text {len(ft_df)}, extraction {len(ex_df)} (SP {SP_EXTRACTION_ROWS}) -> {out}")
-
-
-# ----------------------------------------------------------------------------- reconciliation
+    print(f"calibration {len(cal_rel_rows)} releases + {len(cal_cl_rows)} numbers (abstract and full text) + {len(cal_ex_rows)} extraction; "
+          f"main: releases {len(rel_df)}, numbers {len(cl_df)} + {len(ft_df)}, extraction {len(ex_df)} "
+          f"({CODES[1]} {n_second}) -> {out}")
 
 
 def build_reconciliation(out, rel_key, cl_key, ft_key, ex_key):
@@ -543,9 +688,9 @@ def build_reconciliation(out, rel_key, cl_key, ft_key, ex_key):
     ws.column_dimensions["A"].width = 125
     for ln in [
         "RECONCILIATION AND SCORING (study lead)",
-        "1. Run src/validation/import_coder_workbooks.py on the two returned coder workbooks. It copies each coder's answers unchanged into the SS_ and SP_ "
+        f"1. Run src/validation/import_coder_workbooks.py on the two returned main workbooks. It copies each coder's answers unchanged into the {CODES[0]}_ and {CODES[1]}_ "
         "columns by ROW_ID and decision code, pre-fills CON_ where the coders agree, and copies the extraction counts and entries into sheets 04a and 04b.",
-        "2. DISAGREE counts decisions on which the coders differ. Inter-coder agreement and kappa are computed from SS_ and SP_ before reconciliation.",
+        f"2. DISAGREE counts decisions on which the coders differ. Inter-coder agreement and kappa are computed from {CODES[0]}_ and {CODES[1]}_ before reconciliation.",
         "3. The coders meet once and discuss only rows with DISAGREE > 0. Enter agreed answers in the CON_ columns (copy shared answers where they agreed). "
         "Residual disagreements are adjudicated by the study lead from the source text, before the sealed key is opened; record them in ADJUDICATED.",
         "4. Only then run import_coder_workbooks.py --unseal KEY_machine_labels_SEALED.xlsx on this workbook to copy the M_ columns by ROW_ID.",
@@ -575,7 +720,7 @@ def build_reconciliation(out, rel_key, cl_key, ft_key, ex_key):
     nrows, cols_of = {}, {}
     for title, (key, dec, n_cmp, mcols, helpers) in specs.items():
         w = wb.create_sheet(title)
-        head = (["ROW_ID", "FLAG", "STRATUM", "WEIGHT"] + [f"SS_{d}" for d in dec] + [f"SP_{d}" for d in dec]
+        head = (["ROW_ID", "FLAG", "STRATUM", "WEIGHT"] + [f"{CODES[0]}_{d}" for d in dec] + [f"{CODES[1]}_{d}" for d in dec]
                 + ["DISAGREE"] + [f"CON_{d}" for d in dec] + ["ADJUDICATED"] + [h[0] for h in helpers] + mcols)
         w.append(head)
         L = {h: get_column_letter(j) for j, h in enumerate(head, 1)}
@@ -602,7 +747,7 @@ def build_reconciliation(out, rel_key, cl_key, ft_key, ex_key):
         nrows[title] = len(key) + 1
 
     # extraction sheets (long format, scored by script)
-    for title, cols in [("04a_EXTRACTION_COUNTS", ["ROW_ID", "STRATUM", "WEIGHT", "SS_E1", "SP_E1", "M_n_expressions"]),
+    for title, cols in [("04a_EXTRACTION_COUNTS", ["ROW_ID", "STRATUM", "WEIGHT", f"{CODES[0]}_E1", f"{CODES[1]}_E1", "M_n_expressions"]),
                         ("04b_EXTRACTION_ENTRIES", ["CODER", "ROW_ID", "VALUE_AS_WRITTEN", "CLAIM_TYPE", "WHAT_IT_DESCRIBES", "QUOTE_FROM_RELEASE"])]:
         w = wb.create_sheet(title)
         w.append(cols)
@@ -615,7 +760,7 @@ def build_reconciliation(out, rel_key, cl_key, ft_key, ex_key):
             w.column_dimensions[get_column_letter(j)].width = 16
 
     R = wb.create_sheet("05_RESULTS")
-    hdr = ["Decision", "Reference", "Machine", "n scored", "SS–SP agreement %", "SS–SP kappa", "Weighted reference prevalence %",
+    hdr = ["Decision", "Reference", "Machine", "n scored", f"{CODES[0]}–{CODES[1]} agreement %", f"{CODES[0]}–{CODES[1]} kappa", "Weighted reference prevalence %",
            "TPw", "FPw", "FNw", "TNw", "Sensitivity", "Specificity", "PPV", "NPV", "Unweighted sensitivity (contrast only)"]
     R.append(hdr)
     for j, h in enumerate(hdr, 1):
@@ -643,7 +788,7 @@ def build_reconciliation(out, rel_key, cl_key, ft_key, ex_key):
         n = nrows[sh]
         rg = lambda col: f"'{sh}'!${col}$2:${col}${n}"  # noqa: E731
         con, mm, wt, fl = rg(L[ref]), rg(L[m]), rg(L["WEIGHT"]), rg(L["FLAG"])
-        ss, sp = rg(L[f"SS_{d}"]), rg(L[f"SP_{d}"])
+        ss, sp = rg(L[f"{CODES[0]}_{d}"]), rg(L[f"{CODES[1]}_{d}"])
         ok = f'({con}<>"U")*({con}<>"")*({mm}<>"")*({fl}<>"SEEN IN DESIGN")'
         if kind == "yn":
             okc = f'({ss}<>"U")*({ss}<>"")*({sp}<>"U")*({sp}<>"")'

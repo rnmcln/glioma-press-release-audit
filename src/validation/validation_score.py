@@ -8,7 +8,7 @@ Outputs (in --out-dir):
   performance.csv     design-weighted sensitivity, specificity, PPV, NPV, reference prevalence and
                       stratified bootstrap intervals; inter-coder agreement and kappa
   estimates.json      human-coded, design-weighted estimates used in the manuscript
-  disagreements.csv   pre-reconciliation disagreement types (SS answer, SP answer, count)
+  disagreements.csv   pre-reconciliation disagreement types (answers of the two coders, count)
   extraction.csv      extraction audit: recall of machine extraction against coder enumeration,
                       false inclusions, and type-value collisions within releases
 
@@ -19,8 +19,14 @@ import argparse
 import json
 import os
 
+import sys
+
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, os.path.dirname(__file__))
+from coders import CODES  # noqa: E402
+CA, CB = CODES
 
 PERF = [
     ("01_RELEASES", "H_COHORT", "M_COHORT", "R2", "Cohort membership"),
@@ -91,7 +97,7 @@ def score(path, key_path=None, B=2000, seed=1):
     perf, dis = [], []
     for sheet, ref, m, d, label in PERF:
         df = sheets[sheet]
-        po, kap, nk = kappa(up(df[f"SS_{d}"]), up(df[f"SP_{d}"]))
+        po, kap, nk = kappa(up(df[f"{CA}_{d}"]), up(df[f"{CB}_{d}"]))
         t, p = up(pd.Series(df[ref])), up(df[m])
         keep = t.isin(["Y", "N"]) & p.isin(["Y", "N"]) & (df["FLAG"].fillna("") != "SEEN IN DESIGN")
         sub = df[keep].assign(_t=(t[keep] == "Y").values, _p=(p[keep] == "Y").values)
@@ -105,9 +111,9 @@ def score(path, key_path=None, B=2000, seed=1):
                 res[k + "_lo"], res[k + "_hi"] = np.nanpercentile([b[k] for b in bt], [2.5, 97.5])
             res["sensitivity_unweighted_contrast_only"] = confusion(sub._t.values, sub._p.values, np.ones(len(sub)))["sensitivity"]
         perf.append(res)
-        a, b = up(df[f"SS_{d}"]), up(df[f"SP_{d}"])
+        a, b = up(df[f"{CA}_{d}"]), up(df[f"{CB}_{d}"])
         for (x, y), n in pd.Series(list(zip(a[a != b], b[a != b]))).value_counts().items():
-            dis.append({"decision": d, "SS": x, "SP": y, "n": int(n)})
+            dis.append({"decision": d, "coder1": x, "coder2": y, "n": int(n)})
     perf = pd.DataFrame(perf)
 
     # human-coded, design-weighted estimates
@@ -159,7 +165,7 @@ def score(path, key_path=None, B=2000, seed=1):
         cnt = pd.read_excel(path, sheet_name="04a_EXTRACTION_COUNTS")
         ent = pd.read_excel(path, sheet_name="04b_EXTRACTION_ENTRIES")
         mach = pd.read_excel(key_path, sheet_name="05_EXTRACTION_EXPRESSIONS") if key_path else None
-        for coder in ("SS", "SP"):
+        for coder in (CA, CB):
             e = ent[ent.CODER.astype(str).str.upper() == coder].copy()
             if e.empty:
                 continue
@@ -189,11 +195,11 @@ def score(path, key_path=None, B=2000, seed=1):
                 E[f"extraction_collisions_{coder}"] = int(g.type_value_collisions.sum())
                 E[f"extraction_releases_{coder}"] = int(len(g))
             both = ext.pivot_table(index="ROW_ID", columns="coder", values="human_claims")
-            if {"SS", "SP"} <= set(both.columns):
+            if {CA, CB} <= set(both.columns):
                 b = both.dropna()
-                E["extraction_ss_sp_same_count_pct"] = float(100 * (b.SS == b.SP).mean()) if len(b) else np.nan
-                E["extraction_ss_sp_releases"] = int(len(b))
-        E["extraction_releases_with_counts"] = int(cnt.SS_E1.notna().sum())
+                E["extraction_coders_same_count_pct"] = float(100 * (b[CA] == b[CB]).mean()) if len(b) else np.nan
+                E["extraction_coders_releases"] = int(len(b))
+        E["extraction_releases_with_counts"] = int(cnt[f"{CA}_E1"].notna().sum())
     except Exception as exc:  # extraction sheets not yet filled
         E["extraction_note"] = f"not scored: {type(exc).__name__}"
         ext = pd.DataFrame(ext_rows)
